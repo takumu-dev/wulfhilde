@@ -1,5 +1,6 @@
 #include "map_checks.hpp"
 
+#include "height_plane.hpp"
 #include "plan_geometry.hpp"
 #include <wulfhilde/core/angle.hpp>
 #include <wulfhilde/core/color.hpp>
@@ -87,6 +88,11 @@ bool check_point(Problems& problems, std::string_view pointer, const Vector3& po
     const auto y = check_coordinate(problems, child(pointer, 1), point.y);
     const auto z = check_coordinate(problems, child(pointer, 2), point.z);
     return x && y && z;
+}
+
+/// Returns a point seen from above as a message writes it, `(x, y)`.
+[[nodiscard]] std::string point_text(const Vector2& point) {
+    return std::format("({}, {})", point.x, point.y);
 }
 
 /// Checks that a string is an asset path.
@@ -407,8 +413,95 @@ void check_loops_apart(Problems& problems, std::string_view pointer, const LoopW
     }
 }
 
-void check_sector(Problems& problems, std::string_view pointer, const SectorDescription& sector,
-                  NamedWalls& named_walls) {
+/// Finds the first wall with an id in any sector, returning its sector's index and its JSON
+/// pointer.
+[[nodiscard]] std::optional<std::pair<std::size_t, std::string>>
+find_wall(const MapDescription& description, std::string_view id) {
+    for (std::size_t s = 0; const auto& sector : description.sectors) {
+        for (std::size_t l = 0; const auto& loop : sector.loops) {
+            for (std::size_t w = 0; const auto& wall : loop) {
+                if (wall.id == id) {
+                    return std::pair{
+                        s,
+                        child(child(child(child("/sectors", s), "loops"), l), w),
+                    };
+                }
+                ++w;
+            }
+            ++l;
+        }
+        ++s;
+    }
+    return std::nullopt;
+}
+
+/// Checks a floor's or ceiling's slope: that its hinge is a wall of its own sector, and that its
+/// gradient keeps it within the map's bounds at each of the sector's corners. Corners beyond the
+/// bounds may not be numbers, so a sector with any isn't checked for the second.
+void check_slope(Problems& problems, std::string_view pointer, std::string_view noun,
+                 const FloorOrCeilingDescription& floor_or_ceiling, std::size_t sector_index,
+                 const MapDescription& description) {
+    if (!floor_or_ceiling.slope) {
+        return;
+    }
+    const auto& slope = *floor_or_ceiling.slope;
+    const auto slope_pointer = child(pointer, "slope");
+    const auto& sector = description.sectors.at(sector_index);
+    std::optional<PlanSegment> hinge;
+    for (const auto& loop : sector.loops) {
+        const auto starts =
+            loop | std::views::transform(&WallDescription::start) | std::ranges::to<std::vector>();
+        for (const auto& [wall, segment] : std::views::zip(loop, loop_segments(starts))) {
+            if (!hinge && wall.id == slope.hinge) {
+                hinge = segment;
+            }
+        }
+    }
+    if (!hinge) {
+        if (const auto found = find_wall(description, slope.hinge)) {
+            problems.add(MapProblemCode::hinge_outside_sector, child(slope_pointer, "hinge"),
+                         std::format("the hinge, wall {}, isn't a wall of this sector, but of {}",
+                                     found->second, child("/sectors", found->first)));
+        } else {
+            problems.add(MapProblemCode::unknown_wall, child(slope_pointer, "hinge"),
+                         std::format(R"(no wall has the id "{}")", slope.hinge));
+        }
+        return;
+    }
+
+    const auto gradient_pointer = child(slope_pointer, "gradient");
+    if (!std::isfinite(slope.gradient)) {
+        problems.add(MapProblemCode::coordinate_out_of_range, gradient_pointer,
+                     std::format("{} isn't a gradient, which is a finite number", slope.gradient));
+        return;
+    }
+    const auto in_bounds = [](float value) { return std::abs(value) <= coordinate_bound; };
+    const auto corners =
+        sector.loops | std::views::join | std::views::transform(&WallDescription::start);
+    const auto length = std::hypot(hinge->end.x - hinge->start.x, hinge->end.y - hinge->start.y);
+    if (!in_bounds(floor_or_ceiling.height) || length == 0.0 ||
+        !std::ranges::all_of(corners, [&](const Vector2& corner) {
+            return in_bounds(corner.x) && in_bounds(corner.y);
+        })) {
+        return;
+    }
+    for (const auto& corner : corners) {
+        const auto rise = static_cast<double>(slope.gradient) *
+                          turn(hinge->start, hinge->end, to_plan(corner)) / length;
+        const auto height = static_cast<double>(floor_or_ceiling.height) + rise;
+        if (std::abs(height) > static_cast<double>(coordinate_bound)) {
+            problems.add(MapProblemCode::coordinate_out_of_range, gradient_pointer,
+                         std::format("the slope takes the {} to {} m at the corner {}, beyond the "
+                                     "map's bounds, 4,096 m either side of the origin",
+                                     noun, height, point_text(corner)));
+            return;
+        }
+    }
+}
+
+void check_sector(Problems& problems, std::string_view pointer, const MapDescription& description,
+                  std::size_t index, NamedWalls& named_walls) {
+    const auto& sector = description.sectors.at(index);
     check_floor_or_ceiling(problems, child(pointer, "floor"), sector.floor);
     check_floor_or_ceiling(problems, child(pointer, "ceiling"), sector.ceiling);
     check_ambient(problems, child(pointer, "ambient"), sector.ambient);
@@ -424,6 +517,8 @@ void check_sector(Problems& problems, std::string_view pointer, const SectorDesc
         ++i;
     }
     check_loops_apart(problems, loops_pointer, loops);
+    check_slope(problems, child(pointer, "floor"), "floor", sector.floor, index, description);
+    check_slope(problems, child(pointer, "ceiling"), "ceiling", sector.ceiling, index, description);
 }
 
 /// Returns the name of a kind of portal side, as the file writes it.
@@ -437,11 +532,6 @@ void check_sector(Problems& problems, std::string_view pointer, const SectorDesc
         return "ceiling";
     }
     return "wall";
-}
-
-/// Returns a point seen from above as a message writes it, `(x, y)`.
-[[nodiscard]] std::string point_text(const Vector2& point) {
-    return std::format("({}, {})", point.x, point.y);
 }
 
 /// Checks that each portal's sides name walls or sectors that exist, that it links like with like,
@@ -511,29 +601,61 @@ void check_portals(Problems& problems, const std::vector<PortalDescription>& por
 /// A sector as the checks of lights look at it: its floor's and ceiling's heights, and its loops'
 /// walls, once its own checks have found it sound.
 struct SectorShape {
-    float floor = 0.0F;
-    float ceiling = 0.0F;
+    HeightPlane floor;
+    HeightPlane ceiling;
     std::vector<std::vector<PlanSegment>> loops;
 };
 
+/// Returns a sound sector's floor or ceiling as heights over the plan: hinged on the wall its slope
+/// names, which its sector's checks found among its walls, or flat.
+[[nodiscard]] HeightPlane plane_of(const FloorOrCeilingDescription& floor_or_ceiling,
+                                   const SectorDescription& sector,
+                                   const std::vector<std::vector<PlanSegment>>& loops) {
+    HeightPlane plane{.height = static_cast<double>(floor_or_ceiling.height)};
+    if (!floor_or_ceiling.slope) {
+        return plane;
+    }
+    for (const auto& [walls, segments] : std::views::zip(sector.loops, loops)) {
+        for (const auto& [wall, segment] : std::views::zip(walls, segments)) {
+            if (wall.id != floor_or_ceiling.slope->hinge) {
+                continue;
+            }
+            const auto run_x = segment.end.x - segment.start.x;
+            const auto run_y = segment.end.y - segment.start.y;
+            const auto length = std::hypot(run_x, run_y);
+            plane.gradient = static_cast<double>(floor_or_ceiling.slope->gradient);
+            plane.origin = segment.start;
+            // A wall faces into its sector, to its left.
+            plane.inward = {.x = -run_y / length, .y = run_x / length};
+            return plane;
+        }
+    }
+    return plane;
+}
+
 /// Returns a sector's shape, which its own checks found sound.
 [[nodiscard]] SectorShape shape_of(const SectorDescription& sector) {
-    SectorShape shape{.floor = sector.floor.height, .ceiling = sector.ceiling.height, .loops = {}};
+    std::vector<std::vector<PlanSegment>> loops;
     for (const auto& loop : sector.loops) {
         const auto starts =
             loop | std::views::transform(&WallDescription::start) | std::ranges::to<std::vector>();
-        shape.loops.push_back(loop_segments(starts));
+        loops.push_back(loop_segments(starts));
     }
-    return shape;
+    return {
+        .floor = plane_of(sector.floor, sector, loops),
+        .ceiling = plane_of(sector.ceiling, sector, loops),
+        .loops = std::move(loops),
+    };
 }
 
 /// Tells whether a point lies in a sound sector: from its floor to its ceiling, and within its
 /// outer loop and outside its inner loops seen from above, its walls included.
 [[nodiscard]] bool contains(const SectorShape& shape, const Vector3& point) {
-    if (point.z < shape.floor || point.z > shape.ceiling) {
+    const auto plan = to_plan({.x = point.x, .y = point.y});
+    const auto height = static_cast<double>(point.z);
+    if (height < shape.floor.at(plan) || height > shape.ceiling.at(plan)) {
         return false;
     }
-    const auto plan = to_plan({.x = point.x, .y = point.y});
     for (const auto& loop : shape.loops) {
         for (const auto& wall : loop) {
             if (turn(wall.start, wall.end, plan) == 0.0 && within(wall.start, wall.end, plan)) {
@@ -646,7 +768,7 @@ std::vector<MapProblem> find_problems(const MapDescription& description) {
                                      child("/sectors", first->second), sector.id));
         }
         const auto found = problems.size();
-        check_sector(problems, pointer, sector, named_walls);
+        check_sector(problems, pointer, description, i, named_walls);
         shapes.push_back(problems.size() == found ? std::optional(shape_of(sector)) : std::nullopt);
         ++i;
     }

@@ -53,6 +53,7 @@ enum class MapProblemCode : std::uint8_t {
     cone_out_of_range,        ///< A spot light's cone isn't from an inner angle of 0° or more to a
                               ///< wider outer angle of 90° or less.
     light_outside_sector,     ///< A light's point lies outside its sector.
+    hinge_outside_sector,     ///< A slope's hinge is a wall of another sector.
     missing_file,             ///< No file is at the map's asset path.
     unreadable_file,          ///< The map's file is there, but can't be read.
     syntax_error,             ///< The map's file isn't JSON.

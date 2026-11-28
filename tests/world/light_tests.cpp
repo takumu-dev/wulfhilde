@@ -155,6 +155,38 @@ TEST_CASE("a light's point outside its sector, seen from above or below its floo
           R"(the light's point, (5, 2, 2), lies outside its sector "hall")");
 }
 
+TEST_CASE("a light's point lies between its sector's floor and ceiling where they slope",
+          "[world]") {
+    // The hall's ceiling, hinged on its south wall at 3 m, falls 0.5 m for each metre north, to
+    // 1 m at its north wall; its floor, hinged on its west wall at 0 m, rises 0.25 m for each metre
+    // east.
+    auto description = hall_map();
+    auto& hall = description.sectors.at(0);
+    hall.loops.at(0).at(0).id = "hall-south";
+    hall.loops.at(0).at(3).id = "hall-west";
+    hall.ceiling.slope = wulfhilde::SlopeDescription{.hinge = "hall-south", .gradient = -0.5F};
+    hall.floor.slope = wulfhilde::SlopeDescription{.hinge = "hall-west", .gradient = 0.25F};
+    const auto problems_at = [&description](Vector3 point) {
+        auto light = bulb();
+        light.location.point = point;
+        auto lit = description;
+        lit.lights.push_back(light);
+        return problems_in(lit);
+    };
+    const std::vector<Problem> outside{
+        {.code = MapProblemCode::light_outside_sector, .pointer = "/lights/0/location/point"},
+    };
+
+    // Under the ceiling near the south wall, and above the floor near the west wall.
+    CHECK(problems_at({.x = 0.5F, .y = 0.5F, .z = 2.5F}).empty());
+    // Above the ceiling near the north wall, where it is 1.25 m up.
+    CHECK(problems_at({.x = 0.5F, .y = 3.5F, .z = 1.5F}) == outside);
+    // Below the floor near the east wall, where it is 0.875 m up.
+    CHECK(problems_at({.x = 3.5F, .y = 0.5F, .z = 0.5F}) == outside);
+    // On the sloped floor itself.
+    CHECK(problems_at({.x = 2.0F, .y = 1.0F, .z = 0.5F}).empty());
+}
+
 TEST_CASE("a light's point in the hole of an inner loop lies outside its sector", "[world]") {
     auto description = pillared_hall_map();
     auto light = bulb();
