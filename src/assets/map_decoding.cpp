@@ -14,7 +14,6 @@
 
 #include <pedantjson/pedantjson.hpp>
 
-#include <algorithm>
 #include <array>
 #include <format>
 #include <optional>
@@ -281,15 +280,15 @@ std::optional<LightType> read_light_type(const Field& field, JsonFile& file) {
     if (!name) {
         return std::nullopt;
     }
-    const auto* const found =
-        std::ranges::find(light_types, *name, &decltype(light_types)::value_type::second);
-    if (found == light_types.end()) {
-        report_at(field, AssetProblemCode::unknown_light_type,
-                  std::format(R"("{}" isn't a type of light, which is "point" or "spot")", *name),
-                  file);
-        return std::nullopt;
+    for (const auto& [type, type_name] : light_types) {
+        if (type_name == *name) {
+            return type;
+        }
     }
-    return found->first;
+    report_at(field, AssetProblemCode::unknown_light_type,
+              std::format(R"("{}" isn't a type of light, which is "point" or "spot")", *name),
+              file);
+    return std::nullopt;
 }
 
 std::optional<LightDescription> read_light(const Field& field, JsonFile& file) {
