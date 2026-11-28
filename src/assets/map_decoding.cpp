@@ -14,6 +14,7 @@
 
 #include <pedantjson/pedantjson.hpp>
 
+#include <algorithm>
 #include <array>
 #include <format>
 #include <optional>
@@ -241,6 +242,79 @@ std::optional<PortalDescription> read_portal(const Field& field, JsonFile& file)
     return description;
 }
 
+std::optional<LocationDescription> read_location(const Field& field, JsonFile& file) {
+    auto location = ReadObject{.noun = "location"}(field, file);
+    if (!location) {
+        return std::nullopt;
+    }
+    LocationDescription description{
+        .sector = location->required("sector", read_string).value_or(""),
+        .point = location->required("point", read_vector3).value_or(Vector3{}),
+    };
+    location->finish();
+    return description;
+}
+
+/// Each type of light, with its name as the file writes it.
+constexpr std::array light_types{
+    std::pair{LightType::point, std::string_view{"point"}},
+    std::pair{LightType::spot, std::string_view{"spot"}},
+};
+
+std::optional<LightType> read_light_type(const Field& field, JsonFile& file) {
+    const auto name = read_string(field, file);
+    if (!name) {
+        return std::nullopt;
+    }
+    const auto* const found =
+        std::ranges::find(light_types, *name, &decltype(light_types)::value_type::second);
+    if (found == light_types.end()) {
+        report_at(field, AssetProblemCode::unknown_light_type,
+                  std::format(R"("{}" isn't a type of light, which is "point" or "spot")", *name),
+                  file);
+        return std::nullopt;
+    }
+    return found->first;
+}
+
+std::optional<LightDescription> read_light(const Field& field, JsonFile& file) {
+    constexpr std::string_view noun = "light";
+    auto light = ReadObject{.noun = noun}(field, file);
+    if (!light) {
+        return std::nullopt;
+    }
+    const auto type = light->required("type", read_light_type);
+    // A light of no type it could be has its members read as they may be for any type, so that only
+    // its type is reported.
+    const auto read = [&]<typename Decode>(std::string_view name, bool required, Decode decode) {
+        return required && type ? light->required(name, decode) : light->optional(name, decode);
+    };
+    const auto spot = type == LightType::spot;
+    LightDescription description{
+        .type = type.value_or(LightType::point),
+        .location = read("location", true, read_location).value_or(LocationDescription{}),
+        .lumens = read("lumens", true, read_number).value_or(0.0F),
+        .range = read("range", true, read_number).value_or(0.0F),
+    };
+    if (light->has("color")) {
+        description.color = light->required("color", read_color).value_or(description.color);
+        std::ignore = light->optional(
+            "temperature", ReportConflict{.noun = noun, .other = "color", .name = "temperature"});
+    } else {
+        description.temperature = light->optional("temperature", read_number);
+    }
+    description.shadows = light->optional("shadows", read_boolean).value_or(description.shadows);
+    if (spot || !type) {
+        description.yaw = read("yaw", true, read_angle).value_or(Angle{});
+        description.pitch = read("pitch", false, read_angle).value_or(Angle{});
+        description.inner = read("inner", true, read_angle).value_or(Angle{});
+        description.outer = read("outer", true, read_angle).value_or(Angle{});
+    }
+    description.properties = light->optional("properties", read_properties).value_or("");
+    light->finish();
+    return description;
+}
+
 std::optional<StartPositionDescription> read_start(const Field& field, JsonFile& file) {
     auto start = ReadObject{.noun = "start position"}(field, file);
     if (!start) {
@@ -283,6 +357,11 @@ std::optional<MapDescription> decode_map(JsonFile& file) {
     if (const auto portals = map.optional("portals", read_array)) {
         for (const auto& portal : *portals) {
             description.portals.push_back(read_portal(portal, file).value_or(PortalDescription{}));
+        }
+    }
+    if (const auto lights = map.optional("lights", read_array)) {
+        for (const auto& light : *lights) {
+            description.lights.push_back(read_light(light, file).value_or(LightDescription{}));
         }
     }
     description.start = map.required("start", read_start).value_or(StartPositionDescription{});

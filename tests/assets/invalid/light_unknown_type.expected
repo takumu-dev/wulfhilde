@@ -1,0 +1,1 @@
+light_unknown_type.map.json:20:15: "directional" isn't a type of light, which is "point" or "spot" (/lights/0/type)

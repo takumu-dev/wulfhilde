@@ -142,6 +142,9 @@ struct ReportConflict {
 /// Reads a value as a string.
 [[nodiscard]] std::optional<std::string> read_string(const Field& field, JsonFile& file);
 
+/// Reads a value as a boolean, `true` or `false`.
+[[nodiscard]] std::optional<bool> read_boolean(const Field& field, JsonFile& file);
+
 /// Reads a value as a number, which a `float` holds.
 [[nodiscard]] std::optional<float> read_number(const Field& field, JsonFile& file);
 

@@ -45,6 +45,13 @@ class Presentation;
 /// in, which shrinks at each opening. The GPU then culls each of those sectors' surfaces that lies
 /// wholly outside its sector's part of the image, and draws the rest in one multi-draw.
 ///
+/// It shades with the map's point and spot lights in clustered forward shading. Each view's screen
+/// is cut into tiles, and its depth into slices that widen with distance, and a compute pass finds
+/// which of the view's lights reach into each of those clusters. A view's lights are those whose
+/// light views hold any sector it sees, and of more than 256, the 256 whose range reaches nearest
+/// its eye. Each surface then shades with the lights of its cluster whose light views hold its
+/// sector.
+///
 /// It draws a map in linear light into a multisampled target of 16-bit floats, with 32-bit float
 /// depth, reversed so that it is 1 at the near plane, 5 cm from the eye, and 0 infinitely far
 /// away. It meters the exposure from a histogram of the luminance of each pixel's first sample,
@@ -121,6 +128,16 @@ class Renderer {
     /// the material from there. A floor or a ceiling that is a sky shows its backdrop instead,
     /// infinitely far away: each pixel shows the backdrop's image in the direction it is seen, in
     /// the sector's coordinates, at the sky's nits or else the backdrop's.
+    ///
+    /// Each point and spot light floods once, from its sector through each opening it lies in front
+    /// of and that lies partly within its range, into the sector beyond and on from there, and
+    /// these sectors are its light view. It stops at an opening into space another sector shares.
+    /// A surface in its light view reflects its light as glTF's BRDF does, if the light lies in
+    /// front of the surface: its lumens spread over the whole sphere, so that a spot light is as
+    /// bright within its cone as a point light of the same lumens, in its colour, over the square
+    /// of its distance, windowed to fall smoothly to nothing at its range, and across a spot
+    /// light's cone, faded from its full level at its inner angle to nothing at its outer one.
+    /// Nothing casts shadows yet.
     ///
     /// \param map The map. The renderer keeps a reference to it, so it must outlive the renderer,
     ///            or the next call of `set_map`.

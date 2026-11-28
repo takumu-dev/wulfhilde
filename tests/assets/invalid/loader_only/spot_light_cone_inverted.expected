@@ -1,0 +1,1 @@
+loader_only/spot_light_cone_inverted.map.json:20:124: a spot light's inner angle, 40°, isn't narrower than its outer angle, 30° (/lights/0/inner)

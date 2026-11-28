@@ -105,6 +105,26 @@ const std::vector<TestMapCameras>& test_map_cameras() {
                         .yaw = Angle::degrees(0.0F),
                         .pitch = Angle::degrees(-15.0F),
                     },
+                    // From the corridor of the dim west wing, north into the lobby and west
+                    // into the gallery, both round the corner from the corridor: the lobby's warm
+                    // light, set by its temperature, and the gallery's cool one, set by its colour,
+                    // each flooding through both doorways.
+                    {
+                        .name = "flood",
+                        .sector = "corridor",
+                        .point = {.x = -2.3F, .y = -1.8F, .z = 1.65F},
+                        .yaw = Angle::degrees(128.0F),
+                        .pitch = Angle::degrees(-5.0F),
+                    },
+                    // Across the gallery at its west wall, where the spot light throws a patch at
+                    // its full level within its inner cone, fading to nothing at its outer one.
+                    {
+                        .name = "spot",
+                        .sector = "gallery",
+                        .point = {.x = -5.5F, .y = -2.5F, .z = 1.65F},
+                        .yaw = Angle::degrees(162.0F),
+                        .pitch = Angle::degrees(-5.0F),
+                    },
                 },
         },
         {

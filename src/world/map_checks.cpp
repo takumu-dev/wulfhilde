@@ -1,6 +1,8 @@
 #include "map_checks.hpp"
 
 #include "plan_geometry.hpp"
+#include <wulfhilde/core/angle.hpp>
+#include <wulfhilde/core/color.hpp>
 #include <wulfhilde/core/vector2.hpp>
 #include <wulfhilde/core/vector3.hpp>
 #include <wulfhilde/world/ambient_light.hpp>
@@ -9,6 +11,7 @@
 #include <wulfhilde/world/map_description.hpp>
 #include <wulfhilde/world/map_problem.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -37,6 +40,9 @@ class Problems {
         problems_.push_back(
             {.code = code, .message = std::move(message), .pointer = std::move(pointer)});
     }
+
+    /// Returns how many problems have been found so far.
+    [[nodiscard]] std::size_t size() const noexcept { return problems_.size(); }
 
     /// Returns the problems, in the order they were found.
     [[nodiscard]] std::vector<MapProblem> take() && { return std::move(problems_); }
@@ -74,10 +80,13 @@ bool check_point(Problems& problems, std::string_view pointer, const Vector2& po
 }
 
 /// Checks that each coordinate of a point lies within the map's bounds.
-void check_point(Problems& problems, std::string_view pointer, const Vector3& point) {
-    check_coordinate(problems, child(pointer, 0), point.x);
-    check_coordinate(problems, child(pointer, 1), point.y);
-    check_coordinate(problems, child(pointer, 2), point.z);
+///
+/// \return Whether they all do.
+bool check_point(Problems& problems, std::string_view pointer, const Vector3& point) {
+    const auto x = check_coordinate(problems, child(pointer, 0), point.x);
+    const auto y = check_coordinate(problems, child(pointer, 1), point.y);
+    const auto z = check_coordinate(problems, child(pointer, 2), point.z);
+    return x && y && z;
 }
 
 /// Checks that a string is an asset path.
@@ -90,6 +99,18 @@ void check_asset_path(Problems& problems, std::string pointer, std::string_view 
     }
 }
 
+/// Checks that a light's colour filters white, each component from 0 to 1.
+void check_color(Problems& problems, std::string_view pointer, const Color& color) {
+    for (std::size_t i = 0; const auto component : {color.r, color.g, color.b}) {
+        if (std::isnan(component) || component < 0.0F || component > 1.0F) {
+            problems.add(
+                MapProblemCode::color_out_of_range, child(pointer, i),
+                std::format("{} is outside a colour component's range, 0 to 1", component));
+        }
+        ++i;
+    }
+}
+
 /// Checks that an ambient light's colour filters white, each component from 0 to 1, and that its
 /// light level is a finite number, 0 or more.
 void check_ambient(Problems& problems, std::string_view pointer,
@@ -97,16 +118,7 @@ void check_ambient(Problems& problems, std::string_view pointer,
     if (!ambient) {
         return;
     }
-    const auto color_pointer = child(pointer, "color");
-    for (std::size_t i = 0;
-         const auto component : {ambient->color.r, ambient->color.g, ambient->color.b}) {
-        if (std::isnan(component) || component < 0.0F || component > 1.0F) {
-            problems.add(
-                MapProblemCode::color_out_of_range, child(color_pointer, i),
-                std::format("{} is outside a colour component's range, 0 to 1", component));
-        }
-        ++i;
-    }
+    check_color(problems, child(pointer, "color"), ambient->color);
     if (!std::isfinite(ambient->lux) || ambient->lux < 0.0F) {
         problems.add(MapProblemCode::light_level_out_of_range, child(pointer, "lux"),
                      std::format("{} lux isn't a light level, which is 0 or more", ambient->lux));
@@ -496,6 +508,126 @@ void check_portals(Problems& problems, const std::vector<PortalDescription>& por
     }
 }
 
+/// A sector as the checks of lights look at it: its floor's and ceiling's heights, and its loops'
+/// walls, once its own checks have found it sound.
+struct SectorShape {
+    float floor = 0.0F;
+    float ceiling = 0.0F;
+    std::vector<std::vector<PlanSegment>> loops;
+};
+
+/// Returns a sector's shape, which its own checks found sound.
+[[nodiscard]] SectorShape shape_of(const SectorDescription& sector) {
+    SectorShape shape{.floor = sector.floor.height, .ceiling = sector.ceiling.height, .loops = {}};
+    for (const auto& loop : sector.loops) {
+        const auto starts =
+            loop | std::views::transform(&WallDescription::start) | std::ranges::to<std::vector>();
+        shape.loops.push_back(loop_segments(starts));
+    }
+    return shape;
+}
+
+/// Tells whether a point lies in a sound sector: from its floor to its ceiling, and within its
+/// outer loop and outside its inner loops seen from above, its walls included.
+[[nodiscard]] bool contains(const SectorShape& shape, const Vector3& point) {
+    if (point.z < shape.floor || point.z > shape.ceiling) {
+        return false;
+    }
+    const auto plan = to_plan({.x = point.x, .y = point.y});
+    for (const auto& loop : shape.loops) {
+        for (const auto& wall : loop) {
+            if (turn(wall.start, wall.end, plan) == 0.0 && within(wall.start, wall.end, plan)) {
+                return true;
+            }
+        }
+    }
+    // Inner loops lie apart inside the outer loop, so the point lies in the sector when the outer
+    // loop encloses it and no inner loop does.
+    const auto& outer = shape.loops.front();
+    return encloses(outer, plan) &&
+           std::ranges::none_of(shape.loops | std::views::drop(1),
+                                [&plan](const auto& inner) { return encloses(inner, plan); });
+}
+
+/// The coolest and hottest colour temperatures a light may have, in kelvin.
+constexpr float coolest_temperature = 1'000.0F;
+constexpr float hottest_temperature = 40'000.0F;
+
+/// Checks a spot light's cone: an inner angle of 0° or more, narrower than an outer angle of 90° or
+/// less.
+void check_cone(Problems& problems, std::string_view pointer, const LightDescription& light) {
+    const auto inner_in_range = light.inner >= Angle{};
+    const auto outer_in_range = light.outer <= Angle::degrees(90.0F);
+    if (!inner_in_range) {
+        problems.add(
+            MapProblemCode::cone_out_of_range, child(pointer, "inner"),
+            std::format("a spot light's inner angle, {}°, is below 0°", light.inner.in_degrees()));
+    }
+    if (!outer_in_range) {
+        problems.add(
+            MapProblemCode::cone_out_of_range, child(pointer, "outer"),
+            std::format("a spot light's outer angle, {}°, is above 90°", light.outer.in_degrees()));
+    }
+    if (inner_in_range && outer_in_range && !(light.inner < light.outer)) {
+        problems.add(MapProblemCode::cone_out_of_range, child(pointer, "inner"),
+                     std::format("a spot light's inner angle, {}°, isn't narrower than its outer "
+                                 "angle, {}°",
+                                 light.inner.in_degrees(), light.outer.in_degrees()));
+    }
+}
+
+/// Checks a light: that its sector exists and its point lies inside it, that its lumens are a
+/// light level and its range a distance, that its colour or temperature is one, and a spot light's
+/// cone.
+///
+/// \param shapes Each sector's shape, by its index, or nothing for a sector its checks found
+///               problems in.
+void check_light(Problems& problems, std::string_view pointer, const LightDescription& light,
+                 const std::unordered_map<std::string_view, std::size_t>& sectors_by_id,
+                 const std::vector<std::optional<SectorShape>>& shapes) {
+    const auto location_pointer = child(pointer, "location");
+    const auto sector = sectors_by_id.find(light.location.sector);
+    if (sector == sectors_by_id.end()) {
+        problems.add(MapProblemCode::unknown_sector, child(location_pointer, "sector"),
+                     std::format(R"(no sector has the id "{}")", light.location.sector));
+    }
+    const auto point_pointer = child(location_pointer, "point");
+    const auto& point = light.location.point;
+    if (check_point(problems, point_pointer, point) && sector != sectors_by_id.end()) {
+        if (const auto& shape = shapes.at(sector->second); shape && !contains(*shape, point)) {
+            problems.add(MapProblemCode::light_outside_sector, point_pointer,
+                         std::format(R"(the light's point, ({}, {}, {}), lies outside its sector )"
+                                     R"("{}")",
+                                     point.x, point.y, point.z, light.location.sector));
+        }
+    }
+
+    if (!std::isfinite(light.lumens) || light.lumens < 0.0F) {
+        problems.add(
+            MapProblemCode::light_level_out_of_range, child(pointer, "lumens"),
+            std::format("{} lumens isn't a light level, which is 0 or more", light.lumens));
+    }
+    if (!std::isfinite(light.range) || light.range <= 0.0F) {
+        problems.add(
+            MapProblemCode::range_out_of_range, child(pointer, "range"),
+            std::format("{} m isn't a light's range, which is a distance above 0", light.range));
+    }
+    if (light.temperature) {
+        if (std::isnan(*light.temperature) || *light.temperature < coolest_temperature ||
+            *light.temperature > hottest_temperature) {
+            problems.add(MapProblemCode::temperature_out_of_range, child(pointer, "temperature"),
+                         std::format("{} K is outside a colour temperature's range, 1,000 to "
+                                     "40,000 K",
+                                     *light.temperature));
+        }
+    } else {
+        check_color(problems, child(pointer, "color"), light.color);
+    }
+    if (light.type == LightType::spot) {
+        check_cone(problems, pointer, light);
+    }
+}
+
 } // namespace
 
 std::vector<MapProblem> find_problems(const MapDescription& description) {
@@ -504,6 +636,7 @@ std::vector<MapProblem> find_problems(const MapDescription& description) {
     check_exposure(problems, description.exposure);
     std::unordered_map<std::string_view, std::size_t> sectors_by_id;
     NamedWalls named_walls;
+    std::vector<std::optional<SectorShape>> shapes;
     for (std::size_t i = 0; const auto& sector : description.sectors) {
         const auto pointer = child("/sectors", i);
         const auto [first, inserted] = sectors_by_id.try_emplace(sector.id, i);
@@ -512,10 +645,15 @@ std::vector<MapProblem> find_problems(const MapDescription& description) {
                          std::format(R"(sector {} already has the id "{}")",
                                      child("/sectors", first->second), sector.id));
         }
+        const auto found = problems.size();
         check_sector(problems, pointer, sector, named_walls);
+        shapes.push_back(problems.size() == found ? std::optional(shape_of(sector)) : std::nullopt);
         ++i;
     }
     check_portals(problems, description.portals, named_walls, sectors_by_id);
+    for (std::size_t i = 0; const auto& light : description.lights) {
+        check_light(problems, child("/lights", i++), light, sectors_by_id, shapes);
+    }
 
     if (!sectors_by_id.contains(description.start.sector)) {
         problems.add(MapProblemCode::unknown_sector, "/start/sector",

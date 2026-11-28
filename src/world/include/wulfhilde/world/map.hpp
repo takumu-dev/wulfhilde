@@ -6,6 +6,7 @@
 #include <wulfhilde/core/vector3.hpp>
 #include <wulfhilde/world/exposure.hpp>
 #include <wulfhilde/world/ids.hpp>
+#include <wulfhilde/world/light.hpp>
 #include <wulfhilde/world/location.hpp>
 #include <wulfhilde/world/map_description.hpp>
 #include <wulfhilde/world/map_load_error.hpp>
@@ -62,6 +63,15 @@ class Map {
     /// \param portal The portal's ID, which this map issued.
     /// \return The portal.
     [[nodiscard]] const Portal& portal(PortalId portal) const;
+
+    /// Returns the map's point and spot lights, each at the index of its ID.
+    [[nodiscard]] std::span<const Light> lights() const noexcept { return lights_; }
+
+    /// Returns one of the map's lights.
+    ///
+    /// \param light The light's ID, which this map issued.
+    /// \return The light.
+    [[nodiscard]] const Light& light(LightId light) const;
 
     /// Returns where the player starts.
     [[nodiscard]] const StartPosition& start() const noexcept { return start_; }
@@ -167,6 +177,9 @@ class Map {
 
     /// The portals, by ID.
     std::vector<Portal> portals_;
+
+    /// The lights, by ID.
+    std::vector<Light> lights_;
 
     /// The asset path of each material, by ID.
     std::vector<std::string> materials_;

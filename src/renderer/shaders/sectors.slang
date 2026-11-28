@@ -1,12 +1,14 @@
 // Draws the surfaces of the sectors a view sees into the scene, beyond the plane of the portal it
 // starts at, in linear light: each in its material, read from its factors and textures, reflecting
 // its sector's ambient light, a uniform environment of light from every direction, as glTF's
-// metallic-roughness BRDF does, darkened by its ambient occlusion, and glowing with its emission,
-// which lights nothing else. A sky shows its backdrop instead, infinitely far away, in the
+// metallic-roughness BRDF does, darkened by its ambient occlusion, and the light of each point or
+// spot light whose light view holds its sector, among those its cluster holds, and glowing with its
+// emission, which lights nothing else. A sky shows its backdrop instead, infinitely far away, in the
 // direction it is seen in its sector's coordinates.
 #language slang 2026
 import bindless;
 import brdf;
+import lights;
 import views;
 
 // One corner of a triangle of a sector's surface or sky, in the sector's coordinates, with what
@@ -76,6 +78,13 @@ struct SceneConstants {
     uint2 texture_sampler;
     // The sampler that every backdrop's image is read with, which doesn't repeat it over the top.
     uint2 backdrop_sampler;
+    // The view's lights and clusters, and the frame's lists of lights and clusters' bits they index.
+    ViewLighting* lighting;
+    LightShading* lights;
+    uint* view_lights;
+    uint* clusters;
+    // Each light's bit for each sector its light view holds, in words of 32, light by light.
+    uint* light_sectors;
 };
 
 [vk::push_constant] ConstantBuffer<SceneConstants> scene;
@@ -139,6 +148,44 @@ float value_of(ValueShading value, SamplerState texture_sampler, float2 coordina
     return value.factor * texel_of(value.texture, texture_sampler, coordinates)[value.channel];
 }
 
+// Whether a light's light view holds a sector.
+bool reaches(ViewLighting lighting, uint light, uint sector) {
+    let word = scene.light_sectors[(light * lighting.sector_words) + (sector / 32)];
+    return ((word >> (sector % 32)) & 1) != 0;
+}
+
+// The luminance a surface reflects toward the eye of the light of the point and spot lights that
+// reach it, in nits in each channel: those its cluster holds whose light views hold its sector, and
+// which lie in front of the surface itself, whatever its normal texture says.
+float3 reflected_lights(Placed placed, Response response, float3 surface_normal, float3 normal,
+                        float3 toward_eye) {
+    let lighting = *scene.lighting;
+    let clip = mul(lighting.view_projection, float4(placed.point, 1.0));
+    let tile = uint2(placed.position.xy * float2(cluster_columns, cluster_rows) / lighting.extent);
+    let cluster = min(tile.x, cluster_columns - 1)
+                  + (cluster_columns * (min(tile.y, cluster_rows - 1)
+                                        + (cluster_rows * slice_of(clip.w))));
+    let first_word = (lighting.first_cluster + cluster) * cluster_words;
+    var reflected = float3(0.0);
+    for (uint word = 0; word * 32 < lighting.light_count; ++word) {
+        var bits = scene.clusters[first_word + word];
+        while (bits != 0) {
+            let index = scene.view_lights[lighting.first_light + (word * 32) + firstbitlow(bits)];
+            bits &= bits - 1;
+            if (!reaches(lighting, index, placed.sector)) {
+                continue;
+            }
+            var toward_light = float3(0.0);
+            let illuminance = light_reaching(scene.lights[index], placed.point, toward_light);
+            if (dot(surface_normal, toward_light) > 0.0) {
+                reflected += brdf(response, normal, toward_eye, toward_light) * illuminance
+                             * saturate(dot(normal, toward_light));
+            }
+        }
+    }
+    return reflected;
+}
+
 // The luminance leaving the surface or the sky toward the eye, in nits in each channel.
 [shader("fragment")]
 float4 shade(Placed placed) : SV_Target {
@@ -176,7 +223,8 @@ float4 shade(Placed placed) : SV_Target {
     // A uniform environment that gives an illuminance to a surface facing any way has a radiance of
     // that illuminance over pi.
     let ambient = scene.sectors[placed.sector].ambient / pi;
-    let reflected = ambient_response(response, dot(normal, toward_eye)) * ambient * occlusion;
+    var reflected = ambient_response(response, dot(normal, toward_eye)) * ambient * occlusion;
+    reflected += reflected_lights(placed, response, surface_normal, normal, toward_eye);
     let emitted =
         material.emission * texel_of(material.emission_texture, texture_sampler, at).rgb;
     return float4(reflected + emitted, 1.0);

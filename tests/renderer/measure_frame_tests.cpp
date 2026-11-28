@@ -182,8 +182,8 @@ wulfhilde::FrameMeasurement measure(wulfhilde::Renderer& renderer,
 } // namespace
 
 TEST_CASE_METHOD(GpuTest,
-                 "a measured frame times its culling, main pass, exposure and resolve on the GPU, "
-                 "which add up to its GPU time",
+                 "a measured frame times its culling, light clustering, main pass, exposure and "
+                 "resolve on the GPU, which add up to its GPU time",
                  "[renderer]") {
     const auto map = rooms(1);
     auto renderer = measuring_renderer_of(map);
@@ -197,7 +197,8 @@ TEST_CASE_METHOD(GpuTest,
         CHECK(pass.time >= std::chrono::nanoseconds{});
         sum += pass.time;
     }
-    CHECK(names == std::vector<std::string_view>{"culling", "main", "exposure", "resolve"});
+    CHECK(names ==
+          std::vector<std::string_view>{"culling", "clustering", "main", "exposure", "resolve"});
     CHECK(measurement.gpu > std::chrono::nanoseconds{});
     CHECK(sum == measurement.gpu);
 }

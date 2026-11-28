@@ -162,15 +162,32 @@ material's own 400 nits of 3,000 K, and the left one at the 80 nits its surface 
 ambient light of its own, 75 lux of a warm white, and whose far wall is corrugated steel too. The
 player starts in the hall, facing east toward the doorway.
 
+A doorway 2 m wide in the hall's west wall opens into a dim west wing, under 1 lux of white ambient
+light: the lobby, 4 m square, then south through a doorway 2 m wide down a corridor 2 m wide and 4 m
+long, and west through a doorway 1.5 m wide at its far end into the gallery, 5 m by 4 m, whose north
+wall is corrugated steel. The lobby and the gallery lie round the corner from each other. A point
+light of 1,500 lumens hangs in the lobby, warm at 2,700 K, and one of 1,200 lumens in the gallery,
+a cool blue its colour sets, each reaching 10 m or more, so that each floods through the corridor
+and round the corner into the other's room. A spot light of 4,000 lumens high in the gallery's
+east end points west and 20° down at its plaster west wall, at its full level within 10° of its axis
+and fading to nothing at 18°.
+
 - **Cases**: a material's emission at its own nits, and at a surface's; the map's ambient light and
   a sector's own, stepping down at the portal between them; glTF's metallic-roughness materials
-  with every property, and specular anti-aliasing on a glossy floor with relief.
+  with every property, and specular anti-aliasing on a glossy floor with relief; point lights
+  flooding round a corner through ordinary portals, one set by its temperature and one by its
+  colour; a spot light with inner and outer cones.
 - **Cameras**: `emission`, across the hall at the two lamps; `ambient`, from the hall through the
-  doorway into the annex.
+  doorway into the annex; `flood`, from the corridor into the lobby and the gallery round the
+  corner; `spot`, across the gallery at the spot light's patch on its west wall.
 - **Benchmark walk**: `tour`, 6.75 s: east through the doorway into the annex, back into the hall,
   and round to stand facing the lamps.
 - **Needs eyes**: the steel reads as metal and the tiles and plaster as stone, and the tiles' joints
   stand in relief; the floor's highlights don't sparkle or crawl as the player walks; the lamps
   glow without lighting the floor or the walls beside them, the right one five times as bright as
   the left; the annex is darker and warmer than the hall, with the step in brightness exactly at
-  the opening, and exposure eases between them as the player walks through.
+  the opening, and exposure eases between them as the player walks through; in the west wing, the
+  lobby is lit warm and the gallery cool, each light reaching the corridor and the far room round
+  the corner, the light falling off smoothly with no edge where it ends; the spot light's patch is
+  even within its inner cone and fades without a hard edge; and nothing yet casts shadows, so each
+  light reaches walls it couldn't see.

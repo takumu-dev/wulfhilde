@@ -63,6 +63,37 @@
   "portals": [
     { "a": { "wall": "hall-east" }, "b": { "wall": "closet-west" }, "properties": { "sound": "creak" } }
   ],
+  "lights": [
+    {
+      "type": "point",
+      "location": { "sector": "hall", "point": [0.5, 0.5, 1] },
+      "lumens": 800,
+      "range": 6.5,
+      "temperature": 2700,
+      "properties": { "flicker": true }
+    },
+    {
+      "type": "spot",
+      "location": { "sector": "closet", "point": [4.5, 2, 2] },
+      "lumens": 1200,
+      "range": 8,
+      "color": [1, 0.5, 0.25],
+      "shadows": false,
+      "yaw": 180,
+      "pitch": -30,
+      "inner": 15,
+      "outer": 25
+    },
+    {
+      "type": "spot",
+      "location": { "sector": "hall", "point": [3, 3, 2.5] },
+      "lumens": 400,
+      "range": 4,
+      "yaw": 90,
+      "inner": 0,
+      "outer": 90
+    }
+  ],
   "start": { "sector": "closet", "point": [4.5, 2, 0], "yaw": 180, "pitch": -10 },
   "properties": {}
 }
