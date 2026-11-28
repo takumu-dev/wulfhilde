@@ -314,21 +314,20 @@ namespace {
 // sector into the sector beyond, and the id of the sector beyond.
 std::pair<wulfhilde::RigidTransform, std::string> through_wall(const wulfhilde::Map& map,
                                                                std::string_view id) {
+    std::optional<wulfhilde::PortalLink> found;
     for (const auto& portal : map.portals()) {
         for (const auto& side : {portal.a, portal.b}) {
             const auto* const wall_id = std::get_if<wulfhilde::WallId>(&side);
-            if (wall_id == nullptr || map.wall(*wall_id).id != id) {
-                continue;
-            }
-            const auto& link = map.wall(*wall_id).link;
-            REQUIRE(link.has_value());
-            if (link) {
-                return {link->transform, map.sector(map.wall(link->wall).sector).id};
+            if (wall_id != nullptr && map.wall(*wall_id).id == id) {
+                found = map.wall(*wall_id).link;
             }
         }
     }
-    FAIL(std::format("no portal has the wall {} as a side", id));
-    return {};
+    INFO(std::format("the wall {} is a side of a portal", id));
+    REQUIRE(found.has_value());
+    const auto link = found.value_or(
+        wulfhilde::PortalLink{.portal = wulfhilde::PortalId{0}, .wall = wulfhilde::WallId{0}});
+    return {link.transform, map.sector(map.wall(link.wall).sector).id};
 }
 
 // The portals map, whose assets must load too.
