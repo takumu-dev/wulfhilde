@@ -131,7 +131,8 @@ class Renderer {
     ///
     /// Each point and spot light floods once, from its sector through each opening it lies in front
     /// of and that lies partly within its range, into the sector beyond and on from there, and
-    /// these sectors are its light view. It stops at an opening into space another sector shares.
+    /// these sectors are its light view. It stops at a transformed portal, and at an opening into
+    /// space another sector shares.
     /// A surface in its light view reflects its light as glTF's BRDF does, if the light lies in
     /// front of the surface: its lumens spread over the whole sphere, so that a spot light is as
     /// bright within its cone as a point light of the same lumens, in its colour, over the square

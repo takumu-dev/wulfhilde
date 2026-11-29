@@ -609,3 +609,62 @@ TEST_CASE_METHOD(GpuTest,
     CHECK(hall_floor.at(1) > 16);
     CHECK(is_black(yard_floor));
 }
+
+TEST_CASE_METHOD(GpuTest,
+                 "a light lights no sector beyond a transformed portal, though the sector lies "
+                 "within its range in its own coordinates",
+                 "[renderer]") {
+    // The room, from (0, 0) to (4, 4), has a door in its east wall from y = 1.5 to 2.5. Through a
+    // portal that moves it 8 m west, the door opens into the west wall of the annex, from (-4, 0)
+    // to (0, 4), which lies just beyond the room's solid west wall. The light hangs in the room,
+    // in front of the door and 1.5 m from the annex's floor in the annex's own coordinates.
+    const auto map = make_map(with_lights(
+        {
+            .sectors =
+                {
+                    sector("room",
+                           {
+                               {.start = {.x = 0.0F, .y = 0.0F}},
+                               {.start = {.x = 4.0F, .y = 0.0F}},
+                               {.start = {.x = 4.0F, .y = 1.5F}, .id = "room-door"},
+                               {.start = {.x = 4.0F, .y = 2.5F}},
+                               {.start = {.x = 4.0F, .y = 4.0F}},
+                               {.start = {.x = 0.0F, .y = 4.0F}},
+                           }),
+                    sector("annex",
+                           {
+                               {.start = {.x = -4.0F, .y = 0.0F}},
+                               {.start = {.x = 0.0F, .y = 0.0F}},
+                               {.start = {.x = 0.0F, .y = 4.0F}},
+                               {.start = {.x = -4.0F, .y = 4.0F}},
+                               {.start = {.x = -4.0F, .y = 2.5F}, .id = "annex-door"},
+                               {.start = {.x = -4.0F, .y = 1.5F}},
+                           }),
+                },
+            .portals =
+                {
+                    {
+                        .a = {.id = "room-door"},
+                        .b = {.id = "annex-door"},
+                        .transform =
+                            wulfhilde::PortalTransformDescription{
+                                .translation = {.x = -8.0F},
+                            },
+                    },
+                },
+            .start = {.sector = "room", .point = {.x = 2.0F, .y = 2.0F}},
+        },
+        {point_light("room", {.x = 1.0F, .y = 2.0F, .z = 1.5F}, 5'000.0F)}));
+    const auto floor_of = [&map](std::string_view sector, Vector3 point) {
+        const View seen(map, assets_of(map), sector, point + Vector3{.z = 2.5F},
+                        Angle::degrees(0.0F), Angle::degrees(-90.0F));
+        return seen.at(point);
+    };
+
+    const auto room_floor = floor_of("room", {.x = 1.5F, .y = 2.0F, .z = 0.0F});
+    const auto annex_floor = floor_of("annex", {.x = -0.5F, .y = 2.0F, .z = 0.0F});
+
+    CAPTURE(describe(room_floor), describe(annex_floor));
+    CHECK(room_floor.at(1) > 16);
+    CHECK(is_black(annex_floor));
+}

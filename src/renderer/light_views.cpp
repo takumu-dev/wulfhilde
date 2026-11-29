@@ -1,5 +1,6 @@
 #include "light_views.hpp"
 
+#include <wulfhilde/core/rigid_transform.hpp>
 #include <wulfhilde/core/vector2.hpp>
 #include <wulfhilde/core/vector3.hpp>
 #include <wulfhilde/world/ids.hpp>
@@ -75,7 +76,10 @@ LightView flood_light(const Map& map, LightId id) {
                 // The wall faces its sector, to its left.
                 const auto in_front = perp_dot(wall.end - wall.start,
                                                Vector2{.x = point.x, .y = point.y} - wall.start);
-                if (reached.at(far.index()) || !map.overlapping(far).empty() || in_front <= 0.0F ||
+                // A transformed portal, or a sector that shares space with another, would start a
+                // light view of its own.
+                if (reached.at(far.index()) || wall.link->transform != RigidTransform::identity() ||
+                    !map.overlapping(far).empty() || in_front <= 0.0F ||
                     distance_to_opening(wall, face.opening, point) >= light.range) {
                     continue;
                 }

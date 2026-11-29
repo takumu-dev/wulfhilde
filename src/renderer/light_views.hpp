@@ -25,8 +25,8 @@ struct LightView {
 /// The light floods from its sector through each opening of a wall whose front its point lies in
 /// front of, and some of which lies within its range, into the sector beyond, and from there on in
 /// the same way. Light travels straight, so it never comes back out through an opening it lies
-/// behind. A sector beyond an opening that shares space with another sector would start a light
-/// view of its own there, so the light stops at it.
+/// behind. A transformed portal, or an opening into a sector that shares space with another, would
+/// start a light view of its own there, so the light stops at it.
 ///
 /// \param map The map.
 /// \param id The light's ID, which the map issued.
