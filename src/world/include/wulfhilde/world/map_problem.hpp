@@ -48,6 +48,12 @@ enum class MapProblemCode : std::uint8_t {
                                 ///< opposite directions, or a transformed one's transform doesn't
                                 ///< carry each corner of side a to within 2 mm of its match on b.
     wall_in_two_portals,        ///< A wall is a side of an earlier portal too.
+    range_out_of_range,         ///< A light's range isn't more than 0, or not a finite number.
+    temperature_out_of_range,   ///< A light's colour temperature is outside 1,000 to 40,000 K, or
+                                ///< not a number.
+    cone_out_of_range,          ///< A spot light's cone isn't from an inner angle of 0° or more to
+                                ///< a wider outer angle of 90° or less.
+    light_outside_sector,       ///< A light's point lies outside its sector.
     hinge_outside_sector,       ///< A slope's hinge is a wall of another sector.
     strips_on_transformed_side, ///< A side of a transformed portal sets surfaces for strips,
                                 ///< which only an ordinary portal's sides have.
@@ -65,6 +71,7 @@ enum class MapProblemCode : std::uint8_t {
     conflicting_members, ///< An object has two members of which it may have only one, such
                          ///< as a portal side's `wall` and `floor`.
     number_out_of_range, ///< A number is beyond what its value can hold.
+    unknown_light_type,  ///< A light's `type` isn't one this version of the engine has.
 };
 
 /// A problem in a map, found by `Map::create` in its description, or by the assets module in its

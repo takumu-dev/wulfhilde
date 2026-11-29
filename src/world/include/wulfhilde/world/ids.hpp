@@ -19,6 +19,10 @@ using WallId = Id<struct WallTag>;
 /// description lists them.
 using PortalId = Id<struct PortalTag>;
 
+/// The ID of one of a map's lights: its index among the map's lights, in the order the map's
+/// description lists them.
+using LightId = Id<struct LightTag>;
+
 /// The ID of one of the materials a map's surfaces carry. Each distinct asset path gets one, in the
 /// order the map's description first names it.
 using MaterialId = Id<struct MaterialTag>;

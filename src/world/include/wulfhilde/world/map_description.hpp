@@ -4,6 +4,7 @@
 #pragma once
 
 #include <wulfhilde/core/angle.hpp>
+#include <wulfhilde/core/color.hpp>
 #include <wulfhilde/core/rotation.hpp>
 #include <wulfhilde/core/vector2.hpp>
 #include <wulfhilde/core/vector3.hpp>
@@ -219,6 +220,70 @@ struct PortalDescription {
     std::string properties{};
 };
 
+/// Which kind of light a light is.
+enum class LightType : std::uint8_t {
+    point, ///< A point light, which shines from its point equally every way.
+    spot,  ///< A spot light, which shines from its point within a cone about its axis.
+};
+
+/// A location as the file writes it: a sector, by its id, and a point in its coordinates.
+struct LocationDescription {
+    /// The id of the sector.
+    std::string sector{};
+
+    /// The point, in the sector's coordinates, in metres.
+    Vector3 point{};
+};
+
+/// A point or spot light, placed in the map as map content.
+///
+/// It shines from its location, through the portals of its sector into the sectors beyond, as far
+/// as its range. Its light falls off as the inverse square of the distance, windowed so that it
+/// reaches 0 at its range.
+struct LightDescription {
+    /// Which kind of light it is.
+    LightType type = LightType::point;
+
+    /// Where it shines from: a point inside its sector, between its floor and its ceiling.
+    LocationDescription location{};
+
+    /// The luminous flux it gives out, in lumens, 0 or more. A spot light gives out the light of a
+    /// point light of the same lumens within its cone, so narrowing the cone doesn't brighten it.
+    float lumens = 0.0F;
+
+    /// How far its light reaches, in metres, more than 0.
+    float range = 0.0F;
+
+    /// Its colour in linear Rec.709, each component from 0 to 1, which multiplies its light level.
+    /// It doesn't apply to a light with a temperature.
+    Color color{.r = 1.0F, .g = 1.0F, .b = 1.0F};
+
+    /// Its colour as a black body's at a temperature, in kelvin, from 1,000 to 40,000, at the
+    /// luminance of white, in place of `color`, or nothing to take `color`.
+    std::optional<float> temperature{};
+
+    /// Whether it casts shadows.
+    bool shadows = true;
+
+    /// For a spot light, how far its axis turns left from +X, anticlockwise seen from above.
+    Angle yaw{};
+
+    /// For a spot light, how far its axis tilts up from the horizontal.
+    Angle pitch{};
+
+    /// For a spot light, the angle from its axis within which it shines at its full level, 0° or
+    /// more and narrower than `outer`.
+    Angle inner{};
+
+    /// For a spot light, the angle from its axis beyond which it gives no light, 90° or less. Its
+    /// light fades between `inner` and this.
+    Angle outer{};
+
+    /// Game-defined data that the engine keeps and ignores: the JSON text of an object, or empty
+    /// for none.
+    std::string properties{};
+};
+
 /// Where and facing which way the player is placed when the map loads.
 ///
 /// The facing is turned from +X by `yaw`, then `pitch`, as everywhere in the engine.
@@ -254,6 +319,9 @@ struct MapDescription {
 
     /// The map's portals, which link sectors.
     std::vector<PortalDescription> portals{};
+
+    /// The map's point and spot lights.
+    std::vector<LightDescription> lights{};
 
     /// Where the player starts.
     StartPositionDescription start{};

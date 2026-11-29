@@ -35,6 +35,7 @@ wulfhilde_add_precondition_test(renderer "a view limit of 0 fires its preconditi
 wulfhilde_add_tests(renderer
     LABEL gpu
     SOURCES
+        light_tests.cpp
         material_tests.cpp
         measure_frame_tests.cpp
         overlap_tests.cpp
@@ -56,6 +57,7 @@ wulfhilde_add_shaders(wulfhilde_renderer_gpu_tests
         shaders/ambient_response_tests.slang
         shaders/brdf_tests.slang
         shaders/exposure_tests.slang
+        shaders/light_reaching_tests.slang
         shaders/luminance_tests.slang
         shaders/matrix_layout_tests.slang
         shaders/specular_anti_aliasing_tests.slang

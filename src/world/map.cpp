@@ -5,6 +5,7 @@
 #include "overlap.hpp"
 #include "plan_geometry.hpp"
 #include <wulfhilde/core/assertion.hpp>
+#include <wulfhilde/core/color.hpp>
 #include <wulfhilde/core/matrix4.hpp>
 #include <wulfhilde/core/narrow.hpp>
 #include <wulfhilde/core/rigid_transform.hpp>
@@ -13,6 +14,7 @@
 #include <wulfhilde/core/vector3.hpp>
 #include <wulfhilde/world/ambient_light.hpp>
 #include <wulfhilde/world/ids.hpp>
+#include <wulfhilde/world/light.hpp>
 #include <wulfhilde/world/location.hpp>
 #include <wulfhilde/world/map_description.hpp>
 #include <wulfhilde/world/map_load_error.hpp>
@@ -561,6 +563,31 @@ std::expected<Map, MapLoadError> Map::create(MapDescription description) {
     std::ranges::sort(map.sectors_by_name_, {}, [&map](SectorId sector) -> std::string_view {
         return map.sector(sector).id;
     });
+    for (auto& light : description.lights) {
+        std::optional<SpotCone> cone;
+        if (light.type == LightType::spot) {
+            cone = SpotCone{
+                .yaw = light.yaw,
+                .pitch = light.pitch,
+                .inner = light.inner,
+                .outer = light.outer,
+            };
+        }
+        map.lights_.push_back({
+            .location =
+                {
+                    // The checks have made sure that every light's sector exists.
+                    .sector = map.find_sector(light.location.sector).value_or(SectorId{0}),
+                    .point = light.location.point,
+                },
+            .lumens = light.lumens,
+            .range = light.range,
+            .color = light.temperature ? Color::from_temperature(*light.temperature) : light.color,
+            .shadows = light.shadows,
+            .cone = cone,
+            .properties = std::move(light.properties),
+        });
+    }
     return map;
 }
 
@@ -580,6 +607,12 @@ const Portal& Map::portal(PortalId portal) const {
     WULFHILDE_ASSERT(portal.index() < portals_.size(), "the portal is one of this map's");
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): checked above
     return portals_[portal.index()];
+}
+
+const Light& Map::light(LightId light) const {
+    WULFHILDE_ASSERT(light.index() < lights_.size(), "the light is one of this map's");
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): checked above
+    return lights_[light.index()];
 }
 
 Wall& Map::wall_at(WallId wall) {

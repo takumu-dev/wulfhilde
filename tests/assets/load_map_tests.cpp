@@ -4,12 +4,15 @@
 #include "world_printing.hpp" // IWYU pragma: keep
 #include <wulfhilde/assets/content_root.hpp>
 #include <wulfhilde/core/angle.hpp>
+#include <wulfhilde/core/color.hpp>
 #include <wulfhilde/core/rigid_transform.hpp>
 #include <wulfhilde/core/rotation.hpp>
 #include <wulfhilde/core/vector2.hpp>
 #include <wulfhilde/world/ambient_light.hpp>
 #include <wulfhilde/world/exposure.hpp>
 #include <wulfhilde/world/ids.hpp>
+#include <wulfhilde/world/light.hpp>
+#include <wulfhilde/world/location.hpp>
 #include <wulfhilde/world/map.hpp>
 #include <wulfhilde/world/map_problem.hpp>
 #include <wulfhilde/world/portal.hpp>
@@ -38,6 +41,7 @@ using wulfhilde::BackdropId;
 using wulfhilde::ContentRoot;
 using wulfhilde::Cover;
 using wulfhilde::Exposure;
+using wulfhilde::LightId;
 using wulfhilde::load_map;
 using wulfhilde::Map;
 using wulfhilde::MapProblemCode;
@@ -171,6 +175,39 @@ TEST_CASE("a map's file loads as the map it describes, with defaults for what it
           AmbientLight{.color = {.r = 0.5F, .g = 0.75F, .b = 1.0F}, .lux = 20.0F});
     CHECK(closet.properties.empty());
 
+    REQUIRE(map.lights().size() == 3);
+    const auto& bulb = map.light(LightId{0});
+    CHECK(bulb.location ==
+          wulfhilde::Location{.sector = SectorId{0}, .point = {.x = 0.5F, .y = 0.5F, .z = 1.0F}});
+    CHECK(bulb.lumens == 800.0F);
+    CHECK(bulb.range == 6.5F);
+    CHECK(bulb.color == wulfhilde::Color::from_temperature(2'700.0F));
+    CHECK(bulb.shadows);
+    CHECK(bulb.cone == std::nullopt);
+    CHECK(bulb.properties == R"({ "flicker": true })");
+    const auto& spot = map.light(LightId{1});
+    CHECK(spot.location ==
+          wulfhilde::Location{.sector = SectorId{1}, .point = {.x = 4.5F, .y = 2.0F, .z = 2.0F}});
+    CHECK(spot.lumens == 1'200.0F);
+    CHECK(spot.range == 8.0F);
+    CHECK(spot.color == wulfhilde::Color{.r = 1.0F, .g = 0.5F, .b = 0.25F});
+    CHECK(!spot.shadows);
+    CHECK(spot.cone == wulfhilde::SpotCone{
+                           .yaw = Angle::degrees(180.0F),
+                           .pitch = Angle::degrees(-30.0F),
+                           .inner = Angle::degrees(15.0F),
+                           .outer = Angle::degrees(25.0F),
+                       });
+    CHECK(spot.properties.empty());
+    // A spot light's pitch defaults to 0, and a light is white without a colour or a temperature.
+    const auto& level = map.light(LightId{2});
+    CHECK(level.color == wulfhilde::Color{.r = 1.0F, .g = 1.0F, .b = 1.0F});
+    CHECK(level.cone == wulfhilde::SpotCone{
+                            .yaw = Angle::degrees(90.0F),
+                            .inner = Angle::degrees(0.0F),
+                            .outer = Angle::degrees(90.0F),
+                        });
+
     CHECK(map.start().location.sector == SectorId{1});
     CHECK(map.start().location.point == wulfhilde::Vector3{.x = 4.5F, .y = 2.0F, .z = 0.0F});
     CHECK(map.start().yaw == Angle::degrees(180.0F));
@@ -190,6 +227,7 @@ TEST_CASE("a map's file may leave out every optional member", "[assets]") {
     CHECK(map.sector(SectorId{0}).ceiling.slope == std::nullopt);
     CHECK(map.properties().empty());
     CHECK(map.portals().empty());
+    CHECK(map.lights().empty());
     CHECK(map.wall(WallId{0}).id == std::nullopt);
     CHECK(map.wall(WallId{0}).upper == map.wall(WallId{0}).surface);
 }

@@ -6,12 +6,14 @@
 #include <wulfhilde/assets/load_map_assets.hpp>
 #include <wulfhilde/assets/material.hpp>
 #include <wulfhilde/core/angle.hpp>
+#include <wulfhilde/core/color.hpp>
 #include <wulfhilde/core/rigid_transform.hpp>
 #include <wulfhilde/core/rotation.hpp>
 #include <wulfhilde/core/vector2.hpp>
 #include <wulfhilde/core/vector3.hpp>
 #include <wulfhilde/world/ambient_light.hpp>
 #include <wulfhilde/world/ids.hpp>
+#include <wulfhilde/world/light.hpp>
 #include <wulfhilde/world/map.hpp>
 #include <wulfhilde/world/portal.hpp>
 #include <wulfhilde/world/portal_link.hpp>
@@ -215,13 +217,69 @@ TEST_CASE("the lights map has one lamp material at its own nits and at a surface
     REQUIRE(map.has_value());
     const auto& hall = map->sector(map->start().location.sector);
     CHECK(hall.id == "hall");
-    CHECK(map->portals().size() == 1);
+    CHECK(map->portals().size() == 4);
     CHECK(nits_of_walls_carrying(*map, hall, "materials/lamp") ==
           std::vector<std::optional<float>>{std::nullopt, 80.0F});
     CHECK(hall.ambient ==
           wulfhilde::AmbientLight{.color = {.r = 1.0F, .g = 1.0F, .b = 1.0F}, .lux = 300.0F});
     CHECK(sector_named(*map, "annex").ambient ==
           wulfhilde::AmbientLight{.color = {.r = 1.0F, .g = 0.85F, .b = 0.7F}, .lux = 75.0F});
+}
+
+TEST_CASE("the lights map has two point lights in its west wing, round a corner from each other, "
+          "one set by its temperature and one by its colour",
+          "[viewer]") {
+    const auto root = wulfhilde::ContentRoot::open(WULFHILDE_TEST_CONTENT);
+    REQUIRE(root.has_value());
+
+    const auto map = wulfhilde::load_map(*root, "lights");
+
+    REQUIRE(map.has_value());
+    const auto lights = map->lights();
+    REQUIRE(lights.size() == 3);
+    const auto& warm = lights.front();
+    const auto& cool = lights.subspan(1, 1).front();
+    CHECK(map->sector(warm.location.sector).id == "lobby");
+    CHECK(warm.color == wulfhilde::Color::from_temperature(2'700.0F));
+    CHECK(!warm.cone.has_value());
+    CHECK(map->sector(cool.location.sector).id == "gallery");
+    CHECK(cool.color == wulfhilde::Color{.r = 0.55F, .g = 0.75F, .b = 1.0F});
+    CHECK(!cool.cone.has_value());
+}
+
+TEST_CASE("the lights map has a spot light with inner and outer cones, and every light casts "
+          "shadows",
+          "[viewer]") {
+    const auto root = wulfhilde::ContentRoot::open(WULFHILDE_TEST_CONTENT);
+    REQUIRE(root.has_value());
+
+    const auto map = wulfhilde::load_map(*root, "lights");
+
+    REQUIRE(map.has_value());
+    const auto lights = map->lights();
+    REQUIRE(lights.size() == 3);
+    const auto& spot = lights.back();
+    CHECK(map->sector(spot.location.sector).id == "gallery");
+    const auto cone = spot.cone.value_or(wulfhilde::SpotCone{});
+    CHECK(spot.cone.has_value());
+    CHECK(cone.inner < cone.outer);
+    CHECK(std::ranges::all_of(lights, &wulfhilde::Light::shadows));
+}
+
+TEST_CASE("the lights map's west wing, the lobby and the gallery each opening onto the corridor, "
+          "lies under 1 lux of white ambient light",
+          "[viewer]") {
+    const auto root = wulfhilde::ContentRoot::open(WULFHILDE_TEST_CONTENT);
+    REQUIRE(root.has_value());
+
+    const auto map = wulfhilde::load_map(*root, "lights");
+
+    REQUIRE(map.has_value());
+    for (const auto* id : {"lobby", "corridor", "gallery"}) {
+        CAPTURE(id);
+        CHECK(sector_named(*map, id).ambient ==
+              wulfhilde::AmbientLight{.color = {.r = 1.0F, .g = 1.0F, .b = 1.0F}, .lux = 1.0F});
+    }
 }
 
 TEST_CASE("the lights map's lamp material glows at 400 nits of its own", "[viewer]") {

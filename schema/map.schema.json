@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "wulfhilde map",
-  "description": "A map of the wulfhilde engine, in a file ending .map.json: sectors bounded by loops of walls, portals that link them, and where the player starts. Units are metres, in right-handed coordinates with Z up, and every coordinate lies within 4,096 m of the origin on each axis. The engine checks the same rules when it loads a map, and more that a schema can't state: a key written twice, a number too near zero to read, the winding and crossing of loops, inner loops outside the outer loop or inside each other, sector and wall ids that repeat, references to sectors and walls that don't exist, a portal's walls that don't run between the same corners in opposite directions, or whose transform doesn't carry them within 2 mm of each other, a wall that is a side of two portals, an exposure range whose minimum is above its maximum, and nits on a surface whose material doesn't emit.",
+  "description": "A map of the wulfhilde engine, in a file ending .map.json: sectors bounded by loops of walls, portals that link them, the lights that shine in them, and where the player starts. Units are metres, in right-handed coordinates with Z up, and every coordinate lies within 4,096 m of the origin on each axis. The engine checks the same rules when it loads a map, and more that a schema can't state: a key written twice, a number too near zero to read, the winding and crossing of loops, inner loops outside the outer loop or inside each other, sector and wall ids that repeat, references to sectors and walls that don't exist, a portal's walls that don't run between the same corners in opposite directions, or whose transform doesn't carry them within 2 mm of each other, a wall that is a side of two portals, an exposure range whose minimum is above its maximum, a light outside its sector or in one that doesn't exist, a spot light's inner angle that isn't narrower than its outer angle, and nits on a surface whose material doesn't emit.",
   "type": "object",
   "required": ["format", "version", "sectors", "start"],
   "additionalProperties": false,
@@ -50,6 +50,11 @@
       "description": "The map's portals, each of which links two walls so that each wall's sector is seen and reached through it from the other's.",
       "type": "array",
       "items": { "$ref": "#/$defs/portal" }
+    },
+    "lights": {
+      "description": "The map's point and spot lights, each of which shines from its location through the portals of its sector into the sectors beyond, as far as its range.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/light" }
     },
     "start": {
       "description": "Where the player is placed when the map loads, and which way they face.",
@@ -340,6 +345,87 @@
         "a": { "$ref": "#/$defs/portalSide" },
         "b": { "$ref": "#/$defs/portalSide" },
         "transform": { "$ref": "#/$defs/portalTransform" },
+        "properties": { "$ref": "#/$defs/properties" }
+      }
+    },
+    "location": {
+      "description": "Where something is: a sector, and a point in its coordinates.",
+      "type": "object",
+      "required": ["sector", "point"],
+      "additionalProperties": false,
+      "properties": {
+        "sector": {
+          "description": "The id of the sector.",
+          "type": "string"
+        },
+        "point": {
+          "description": "The point, in the sector's coordinates.",
+          "$ref": "#/$defs/point"
+        }
+      }
+    },
+    "light": {
+      "description": "A point light, which shines from its point equally every way, or a spot light, which shines within a cone about its axis. Its light falls off as the inverse square of the distance, windowed so that it reaches 0 at its range. Its colour is a colour or a temperature, not both, and white without either.",
+      "type": "object",
+      "required": ["type", "location", "lumens", "range"],
+      "not": { "required": ["color", "temperature"] },
+      "if": { "properties": { "type": { "const": "spot" } } },
+      "then": { "required": ["yaw", "inner", "outer"] },
+      "else": { "properties": { "yaw": false, "pitch": false, "inner": false, "outer": false } },
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "description": "Which kind of light it is.",
+          "enum": ["point", "spot"]
+        },
+        "location": {
+          "description": "Where the light shines from: a point inside its sector, between its floor and its ceiling.",
+          "$ref": "#/$defs/location"
+        },
+        "lumens": {
+          "description": "The luminous flux the light gives out, in lumens. A spot light gives out the light of a point light of the same lumens within its cone, so narrowing the cone doesn't brighten it.",
+          "$ref": "#/$defs/number",
+          "minimum": 0
+        },
+        "range": {
+          "description": "How far the light reaches, in metres.",
+          "$ref": "#/$defs/number",
+          "exclusiveMinimum": 0
+        },
+        "color": {
+          "description": "The light's colour, which multiplies its light level.",
+          "$ref": "#/$defs/color"
+        },
+        "temperature": {
+          "description": "The light's colour as a black body's at a temperature, in kelvin, at the luminance of white.",
+          "type": "number",
+          "minimum": 1000,
+          "maximum": 40000
+        },
+        "shadows": {
+          "description": "Whether the light casts shadows. Defaults to true.",
+          "type": "boolean"
+        },
+        "yaw": {
+          "description": "How far a spot light's axis turns left from +X, anticlockwise seen from above, in degrees.",
+          "$ref": "#/$defs/angle"
+        },
+        "pitch": {
+          "description": "How far a spot light's axis tilts up from the horizontal, in degrees. Defaults to 0.",
+          "$ref": "#/$defs/angle"
+        },
+        "inner": {
+          "description": "The angle from a spot light's axis within which it shines at its full level, in degrees, narrower than its outer angle.",
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 90
+        },
+        "outer": {
+          "description": "The angle from a spot light's axis beyond which it gives no light, in degrees. Its light fades between its inner angle and this.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 90
+        },
         "properties": { "$ref": "#/$defs/properties" }
       }
     },

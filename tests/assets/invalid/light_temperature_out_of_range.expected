@@ -1,0 +1,1 @@
+light_temperature_out_of_range.map.json:20:120: 500 K is outside a colour temperature's range, 1,000 to 40,000 K (/lights/0/temperature)

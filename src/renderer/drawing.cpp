@@ -4,6 +4,7 @@
 #include "bindless_descriptors.hpp"
 #include "device.hpp"
 #include "formats.hpp"
+#include "light_views.hpp"
 #include "memory.hpp"
 #include "owned_handle.hpp"
 #include "pipelines.hpp"
@@ -14,11 +15,13 @@
 #include <wulfhilde/assets/map_assets.hpp>
 #include <wulfhilde/assets/material.hpp>
 #include <wulfhilde/assets/texture_image.hpp>
+#include <wulfhilde/core/angle.hpp>
 #include <wulfhilde/core/assertion.hpp>
 #include <wulfhilde/core/color.hpp>
 #include <wulfhilde/core/matrix4.hpp>
 #include <wulfhilde/core/narrow.hpp>
 #include <wulfhilde/core/plane.hpp>
+#include <wulfhilde/core/rotation.hpp>
 #include <wulfhilde/core/vector2.hpp>
 #include <wulfhilde/core/vector3.hpp>
 #include <wulfhilde/renderer/camera.hpp>
@@ -28,6 +31,8 @@
 #include <wulfhilde/renderer/image.hpp>
 #include <wulfhilde/renderer/renderer_settings.hpp>
 #include <wulfhilde/world/exposure.hpp>
+#include <wulfhilde/world/ids.hpp>
+#include <wulfhilde/world/light.hpp>
 #include <wulfhilde/world/map.hpp>
 #include <wulfhilde/world/sky.hpp>
 
@@ -39,6 +44,7 @@
 #include <cstdint>
 #include <cstring>
 #include <expected>
+#include <limits>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -53,6 +59,7 @@ namespace wulfhilde::detail {
 
 namespace {
 
+#include "clusters_spirv.h"
 #include "culling_spirv.h"
 #include "fills_spirv.h"
 #include "metering_spirv.h"
@@ -96,6 +103,27 @@ struct ViewShading {
     std::uint32_t opening_at_eye = 0;
 };
 
+// The C++ twin of the light shaders' `LightShading`.
+struct LightShading {
+    Vector3 position;
+    float range = 0.0F;
+    Color intensity;
+    Vector3 direction;
+    float cone_scale = 0.0F;
+    float cone_offset = 1.0F;
+};
+
+// The C++ twin of the light shaders' `ViewLighting`.
+struct ViewLighting {
+    Matrix4 view_projection;
+    Vector2 focal;
+    Vector2 extent;
+    std::uint32_t first_light = 0;
+    std::uint32_t light_count = 0;
+    std::uint32_t first_cluster = 0;
+    std::uint32_t sector_words = 0;
+};
+
 // The C++ twin of the sector shaders' push constants.
 struct SceneConstants {
     std::uint64_t view = 0;
@@ -104,6 +132,19 @@ struct SceneConstants {
     std::uint64_t sectors = 0;
     DescriptorHandle texture_sampler;
     DescriptorHandle backdrop_sampler;
+    std::uint64_t lighting = 0;
+    std::uint64_t lights = 0;
+    std::uint64_t view_lights = 0;
+    std::uint64_t clusters = 0;
+    std::uint64_t light_sectors = 0;
+};
+
+// The C++ twin of the clustering shader's push constants.
+struct ClusteringConstants {
+    std::uint64_t views = 0;
+    std::uint64_t lights = 0;
+    std::uint64_t view_lights = 0;
+    std::uint64_t clusters = 0;
 };
 
 // The C++ twin of the opening shaders' push constants.
@@ -188,6 +229,7 @@ struct CullingConstants {
     std::uint64_t draw_counts = 0;
 };
 
+#include "clusters_layout.hpp" // IWYU pragma: keep
 #include "culling_layout.hpp"  // IWYU pragma: keep
 #include "fills_layout.hpp"    // IWYU pragma: keep
 #include "metering_layout.hpp" // IWYU pragma: keep
@@ -202,11 +244,22 @@ constexpr std::size_t histogram_bins = 256;
 // have it.
 constexpr std::uint32_t histogram_tile = 16;
 
+// The clusters each view is cut into, how many lights a view may have, and the words of bits for
+// them that each cluster takes, as the light shaders have them.
+constexpr std::size_t clusters_per_view = std::size_t{16} * 9 * 24;
+constexpr std::size_t lights_per_view = 256;
+constexpr std::size_t cluster_words = lights_per_view / 32;
+
+// The clusters that one group of the clustering shader takes, as it has it.
+constexpr std::uint32_t clustering_group_size = 64;
+
 constexpr VkBufferUsageFlags shader_buffer_usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 
 // The passes a measured frame times, in the order they run. A timestamp is written before the
 // first and after each.
-constexpr std::array<std::string_view, 4> timed_passes{"culling", "main", "exposure", "resolve"};
+constexpr std::array<std::string_view, 5> timed_passes{
+    "culling", "clustering", "main", "exposure", "resolve",
+};
 
 constexpr auto timestamp_count = narrow<std::uint32_t>(timed_passes.size() + 1);
 
@@ -492,11 +545,134 @@ std::vector<ViewCulling> write_culling(const PortalTraversal& traversal,
     return views;
 }
 
+// What the light shaders read of a light: its intensity in candelas, a point light's lumens spread
+// over the whole sphere, which a spot light of the same lumens shares, and a spot light's axis and
+// the line its attenuation follows across its cone.
+LightShading light_shading(const Light& light) {
+    LightShading shading{
+        .position = light.location.point,
+        .range = light.range,
+        .intensity = light.color * (light.lumens / (4.0F * std::numbers::pi_v<float>)),
+    };
+    if (light.cone) {
+        shading.direction =
+            Rotation::from_yaw_pitch_roll(light.cone->yaw, light.cone->pitch, Angle{}).forward();
+        const auto inner = cos(light.cone->inner);
+        const auto outer = cos(light.cone->outer);
+        shading.cone_scale = 1.0F / std::max(inner - outer, 1e-4F);
+        shading.cone_offset = -outer * shading.cone_scale;
+    }
+    return shading;
+}
+
+// What the shaders read of a map's lights, and what the CPU keeps to choose each view's lights.
+struct MapLighting {
+    std::vector<LightShading> lights;
+    // Each light's bit for each sector its light view holds, light by light, in as many words of
+    // 32 as the sectors take, for at least one light: shaders may read ahead of the lights a
+    // cluster holds, on some devices, so every buffer they index by light holds one.
+    std::vector<std::uint32_t> light_sectors;
+    std::uint32_t sector_words = 0;
+    // The lights whose light views hold each sector, by the sector's ID.
+    std::vector<std::vector<std::uint32_t>> sector_lights;
+};
+
+// Floods each of a map's lights through it once, since nothing in it moves.
+MapLighting light_map(const Map& map) {
+    const auto sector_words = (map.sectors().size() + 31) / 32;
+    MapLighting lighting{
+        .lights = {},
+        .light_sectors = std::vector<std::uint32_t>(std::max<std::size_t>(map.lights().size(), 1) *
+                                                    sector_words),
+        .sector_words = narrow<std::uint32_t>(sector_words),
+        .sector_lights = std::vector<std::vector<std::uint32_t>>(map.sectors().size()),
+    };
+    lighting.lights.reserve(map.lights().size());
+    for (std::uint32_t index = 0; const auto& light : map.lights()) {
+        lighting.lights.push_back(light_shading(light));
+        for (const auto sector : flood_light(map, LightId{index}).sectors) {
+            lighting.light_sectors.at((index * sector_words) + (sector.index() / 32)) |=
+                1U << (sector.index() % 32);
+            lighting.sector_lights.at(sector.index()).push_back(index);
+        }
+        ++index;
+    }
+    return lighting;
+}
+
+// What a view's projection multiplies a point's distances to the right and down of the eye by,
+// over its distance ahead: the lengths of the first two rows of its rotation, which the view turns
+// by without scaling.
+Vector2 focal_of(const Matrix4& view_projection) {
+    const auto& [x, y, z, w] = view_projection.columns;
+    return {
+        .x = length(Vector3{.x = x.x, .y = y.x, .z = z.x}),
+        .y = length(Vector3{.x = x.y, .y = y.y, .z = z.y}),
+    };
+}
+
+// Writes what clustering and shading read of each of a frame's views and the lights it may see:
+// each light whose light view holds any of the view's sectors, given the lights that reach each
+// sector, or of more than a view may have, those whose range reaches nearest its eye. Each light's
+// bits for sectors take a number of words.
+void write_view_lighting(const PortalTraversal& traversal, Extent extent,
+                         std::uint32_t sector_words,
+                         std::span<const std::vector<std::uint32_t>> sector_lights,
+                         std::span<const LightShading> lights, const Buffer& view_buffer,
+                         const Buffer& light_buffer) {
+    std::vector<std::vector<std::uint32_t>> lights_of_view(traversal.views.size());
+    // The view each light was last taken into, so that each view takes it once.
+    std::vector<std::size_t> taken_into(lights.size(), std::numeric_limits<std::size_t>::max());
+    for (const auto& record : traversal.sectors) {
+        for (const auto light : sector_lights.subspan(record.sector.index(), 1).front()) {
+            if (std::exchange(taken_into.at(light), record.view) != record.view) {
+                lights_of_view.at(record.view).push_back(light);
+            }
+        }
+    }
+    std::vector<ViewLighting> views;
+    views.reserve(traversal.views.size());
+    std::vector<std::uint32_t> view_lights;
+    for (auto&& [index, view, taken] :
+         std::views::zip(std::views::iota(std::size_t{0}), traversal.views, lights_of_view)) {
+        if (taken.size() > lights_per_view) {
+            const auto nearness = [&](std::uint32_t light) {
+                const auto& shading = lights.subspan(light, 1).front();
+                return length(shading.position - view.eye) - shading.range;
+            };
+            std::ranges::nth_element(taken, taken.begin() + lights_per_view, {}, nearness);
+            taken.resize(lights_per_view);
+        }
+        views.push_back({
+            .view_projection = view.view_projection,
+            .focal = focal_of(view.view_projection),
+            .extent =
+                {
+                    .x = static_cast<float>(extent.width),
+                    .y = static_cast<float>(extent.height),
+                },
+            .first_light = narrow<std::uint32_t>(view_lights.size()),
+            .light_count = narrow<std::uint32_t>(taken.size()),
+            .first_cluster = narrow<std::uint32_t>(index * clusters_per_view),
+            .sector_words = sector_words,
+        });
+        view_lights.insert(view_lights.end(), taken.begin(), taken.end());
+    }
+    WULFHILDE_DEBUG_ASSERT(std::span(views).size_bytes() <= view_buffer.memory().size() &&
+                               std::span(view_lights).size_bytes() <= light_buffer.memory().size(),
+                           "the buffers hold the frame's views and their lights");
+    std::memcpy(view_buffer.memory().data(), views.data(), std::span(views).size_bytes());
+    // A frame may see no lights, whose list has no data to copy from.
+    std::ranges::copy(std::as_bytes(std::span(view_lights)), light_buffer.memory().begin());
+}
+
 } // namespace
 
 struct Drawing::Pipelines {
     // Culling each view's surfaces into its draws.
     PipelineHandle cull;
+    // Finding which of each view's lights may reach each of its clusters.
+    PipelineHandle assign_lights;
     PipelineHandle scene;
     // Drawing a view's opening as the view it is seen from sees it: marking where it shows in the
     // stencil, a level deeper, then taking away the depth within it, and once the view is drawn,
@@ -574,6 +750,20 @@ struct Drawing::Geometry {
     // The map's images, in the order of its assets, then the white one that stands in for the
     // colour texture of a material without one.
     std::vector<GpuImage> textures;
+    // The map's lights, and each one's bit for each sector its light view holds, with how many
+    // words each light's bits take. The CPU keeps the lights too, and the lights that reach each
+    // sector, to choose each view's lights.
+    Buffer lights;
+    Buffer light_sectors;
+    std::uint32_t sector_words = 0;
+    std::vector<LightShading> light_shadings;
+    std::vector<std::vector<std::uint32_t>> sector_lights;
+    // What clustering and shading read of a frame's views and the lights each may see, which the
+    // CPU writes, and the bits of each view's clusters, which clustering writes, as many as a frame
+    // may have.
+    Buffer view_lighting;
+    Buffer view_lights;
+    Buffer clusters;
 };
 
 // The targets of one size: the scene's colour and its depth and stencil, multisampled, and the
@@ -799,6 +989,10 @@ Drawing::create(Device& device, VkSampleCountFlagBits samples, const RendererSet
     if (!cull) {
         return std::unexpected(std::move(cull).error());
     }
+    auto assign_lights = create_compute_pipeline(device, clusters_spirv, "assign_lights");
+    if (!assign_lights) {
+        return std::unexpected(std::move(assign_lights).error());
+    }
     // A scene of one sample a pixel isn't a multisampled image, so it is read another way.
     auto gather = create_compute_pipeline(device, metering_spirv,
                                           samples == VK_SAMPLE_COUNT_1_BIT ? "gather_sample"
@@ -849,10 +1043,10 @@ Drawing::create(Device& device, VkSampleCountFlagBits samples, const RendererSet
         device.descriptors().add_sampler(backdrop_sampler->get());
     return std::make_unique<Drawing>(
         Key{}, samples,
-        std::make_unique<Pipelines>(std::move(*cull), std::move(*scene), std::move(*mark_opening),
-                                    std::move(*clear_opening), std::move(*close_opening),
-                                    std::move(*fill), std::move(*gather), std::move(*meter),
-                                    std::move(*resolve), std::move(present)),
+        std::make_unique<Pipelines>(std::move(*cull), std::move(*assign_lights), std::move(*scene),
+                                    std::move(*mark_opening), std::move(*clear_opening),
+                                    std::move(*close_opening), std::move(*fill), std::move(*gather),
+                                    std::move(*meter), std::move(*resolve), std::move(present)),
         std::move(*sampler), sampler_descriptor, std::move(*backdrop_sampler),
         backdrop_sampler_descriptor, std::move(*metering), std::move(timestamps),
         ViewLimits{.nested = settings.nested_view_limit, .views = settings.view_limit});
@@ -965,11 +1159,42 @@ std::expected<void, DeviceError> Drawing::set_map(Device& device, const Map& map
     if (!draw_counts) {
         return std::unexpected(std::move(draw_counts).error());
     }
+    auto lighting = light_map(map);
+    const LightShading no_light{};
+    auto light_buffer = upload<LightShading>(
+        device, lighting.lights.empty() ? std::span(&no_light, 1)
+                                        : std::span<const LightShading>(lighting.lights));
+    if (!light_buffer) {
+        return std::unexpected(std::move(light_buffer).error());
+    }
+    auto light_sector_buffer = upload<std::uint32_t>(device, lighting.light_sectors);
+    if (!light_sector_buffer) {
+        return std::unexpected(std::move(light_sector_buffer).error());
+    }
+    auto view_lighting = buffer_of<ViewLighting>(device, view_limit);
+    if (!view_lighting) {
+        return std::unexpected(std::move(view_lighting).error());
+    }
+    auto view_lights = buffer_of<std::uint32_t>(device, view_limit * lights_per_view);
+    if (!view_lights) {
+        return std::unexpected(std::move(view_lights).error());
+    }
+    auto clusters =
+        buffer_of<std::uint32_t>(device, view_limit * clusters_per_view * cluster_words);
+    if (!clusters) {
+        return std::unexpected(std::move(clusters).error());
+    }
+    // Nothing but zeros lies where nothing is written, for shaders that read ahead.
+    std::ranges::fill(view_lights->memory(), std::byte{0});
+    std::ranges::fill(clusters->memory(), std::byte{0});
     geometry_ = std::make_unique<Geometry>(
         &map, std::move(*vertex_buffer), std::move(*material_buffer), std::move(*sector_buffer),
         std::move(*surface_buffer), std::move(triangles.sectors), std::move(*view_shading),
         std::move(*fill_shading), std::move(*views), std::move(*sectors_in_view), std::move(*draws),
-        std::move(*draw_counts), std::move(*textures));
+        std::move(*draw_counts), std::move(*textures), std::move(*light_buffer),
+        std::move(*light_sector_buffer), lighting.sector_words, std::move(lighting.lights),
+        std::move(lighting.sector_lights), std::move(*view_lighting), std::move(*view_lights),
+        std::move(*clusters));
     metering_->exposure = map.exposure();
     metering_->last_frame.reset();
     return {};
@@ -1007,6 +1232,15 @@ void Drawing::record_passes(const Device& device, VkCommandBuffer commands,
     write_fill_shading(traversal, *geometry_->map, geometry_->fill_shading);
     const auto views = write_culling(traversal, geometry_->sector_surfaces, geometry_->views,
                                      geometry_->sectors_in_view);
+    write_view_lighting(traversal, targets_->extent, geometry_->sector_words,
+                        geometry_->sector_lights, geometry_->light_shadings,
+                        geometry_->view_lighting, geometry_->view_lights);
+    const ClusteringConstants clustering_constants{
+        .views = geometry_->view_lighting.address(),
+        .lights = geometry_->lights.address(),
+        .view_lights = geometry_->view_lights.address(),
+        .clusters = geometry_->clusters.address(),
+    };
     const CullingConstants culling_constants{
         .views = geometry_->views.address(),
         .sectors = geometry_->sectors_in_view.address(),
@@ -1055,6 +1289,24 @@ void Drawing::record_passes(const Device& device, VkCommandBuffer commands,
             .access = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_HOST_READ_BIT,
         });
     record_timestamp(commands, timestamps, 1);
+
+    device.record_binding(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipelines_->assign_lights.get(),
+                          std::as_bytes(std::span(&clustering_constants, 1)));
+    vkCmdDispatch(commands,
+                  narrow<std::uint32_t>((clusters_per_view + clustering_group_size - 1) /
+                                        clustering_group_size),
+                  narrow<std::uint32_t>(traversal.views.size()), 1);
+    // The clusters are read as the scene is shaded.
+    record_memory_barrier(commands,
+                          {
+                              .stages = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                              .access = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                          },
+                          {
+                              .stages = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                              .access = VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
+                          });
+    record_timestamp(commands, timestamps, 2);
 
     record_image_barrier(commands, targets_->scene.get(), VK_IMAGE_LAYOUT_UNDEFINED,
                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, no_earlier_work,
@@ -1132,6 +1384,11 @@ void Drawing::record_passes(const Device& device, VkCommandBuffer commands,
             .sectors = geometry_->sectors.address(),
             .texture_sampler = sampler_descriptor_,
             .backdrop_sampler = backdrop_sampler_descriptor_,
+            .lighting = geometry_->view_lighting.address() + (index * sizeof(ViewLighting)),
+            .lights = geometry_->lights.address(),
+            .view_lights = geometry_->view_lights.address(),
+            .clusters = geometry_->clusters.address(),
+            .light_sectors = geometry_->light_sectors.address(),
         };
         device.record_binding(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines_->scene.get(),
                               std::as_bytes(std::span(&scene_constants, 1)));
@@ -1157,7 +1414,7 @@ void Drawing::record_passes(const Device& device, VkCommandBuffer commands,
         ++index;
     }
     vkCmdEndRendering(commands);
-    record_timestamp(commands, timestamps, 2);
+    record_timestamp(commands, timestamps, 3);
 
     record_image_barrier(commands, targets_->scene.get(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, color_attachment_write,
@@ -1192,7 +1449,7 @@ void Drawing::record_passes(const Device& device, VkCommandBuffer commands,
                                   .access = VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
                               });
     }
-    record_timestamp(commands, timestamps, 3);
+    record_timestamp(commands, timestamps, 4);
     const VkRenderingAttachmentInfo output_attachment{
         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
         .imageView = output,
@@ -1213,7 +1470,7 @@ void Drawing::record_passes(const Device& device, VkCommandBuffer commands,
     set_viewport(commands, size);
     vkCmdDraw(commands, 3, 1, 0, 0);
     vkCmdEndRendering(commands);
-    record_timestamp(commands, timestamps, 4);
+    record_timestamp(commands, timestamps, 5);
 }
 
 std::expected<Image, DeviceError> Drawing::render_image(Device& device, const Camera& camera,
