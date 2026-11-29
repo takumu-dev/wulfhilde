@@ -85,6 +85,7 @@ wulfhilde_add_shaders(wulfhilde_renderer
     SOURCES
         shaders/clusters.slang
         shaders/culling.slang
+        shaders/fills.slang
         shaders/metering.slang
         shaders/openings.slang
         shaders/resolve.slang
