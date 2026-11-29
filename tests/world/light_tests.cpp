@@ -308,8 +308,8 @@ TEST_CASE("a light's temperature is a problem outside 1,000 to 40,000 K, and its
     CHECK(problems_in(lit_hall(light)).empty());
 }
 
-TEST_CASE("a spot light's cone is a problem unless its inner angle is from 0° up to its outer "
-          "angle, and that is 90° at most",
+TEST_CASE("a spot light's cone is a problem unless its inner angle is from 0 degrees up to its "
+          "outer angle, and that is 90 degrees at most",
           "[world]") {
     struct Case {
         float inner;

@@ -260,8 +260,8 @@ bool is_black(const Pixel& pixel) {
 } // namespace
 
 TEST_CASE_METHOD(GpuTest,
-                 "a point light gives a surface facing it its lumens over 4π, over the square of "
-                 "its distance, in lux",
+                 "a point light gives a surface facing it its lumens over 4 pi, over the square "
+                 "of its distance, in lux",
                  "[renderer]") {
     // 1.5 m above the floor, the light gives the floor below it 250 lux, which the white floor
     // reflects toward the eye beside the light at its luminance straight on.
