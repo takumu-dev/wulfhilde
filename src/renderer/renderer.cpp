@@ -3,6 +3,7 @@
 #include "device.hpp"
 #include "drawing.hpp"
 #include "presentation.hpp"
+#include "shadow_atlas.hpp"
 #include "vulkan.hpp"
 #include <wulfhilde/assets/map_assets.hpp>
 #include <wulfhilde/core/assertion.hpp>
@@ -17,6 +18,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <expected>
@@ -67,6 +69,12 @@ DeviceError unsupported_sample_count(std::size_t count, VkSampleCountFlags suppo
     return {.code = DeviceErrorCode::unsupported_sample_count, .message = std::move(message)};
 }
 
+// Whether a side of a shadow map can have a number of texels: a power of two, so that shadow maps
+// of both resolutions tile one atlas, and no more than every device takes.
+constexpr bool is_shadow_resolution(std::size_t texels) {
+    return std::has_single_bit(texels) && texels >= 64 && texels <= 4096;
+}
+
 } // namespace
 
 std::expected<Renderer, DeviceError> Renderer::create(Window& window, RendererSettings settings) {
@@ -86,6 +94,15 @@ std::expected<Renderer, DeviceError> Renderer::create_for(Window* window,
     WULFHILDE_ASSERT(!settings.pinned_exposure || std::isfinite(*settings.pinned_exposure),
                      "a pinned exposure is a finite number");
     WULFHILDE_ASSERT(settings.view_limit >= 1, "a frame has room for its camera's own view");
+    WULFHILDE_ASSERT(settings.shadow_maps_per_frame >= 1, "a frame renders a shadow map or more");
+    WULFHILDE_ASSERT(is_shadow_resolution(settings.point_shadow_resolution),
+                     "a point light's shadow resolution is a power of two from 64 to 4096");
+    WULFHILDE_ASSERT(is_shadow_resolution(settings.spot_shadow_resolution),
+                     "a spot light's shadow resolution is a power of two from 64 to 4096");
+    WULFHILDE_ASSERT(settings.shadow_atlas_budget >=
+                         detail::smallest_shadow_atlas(std::max(settings.point_shadow_resolution,
+                                                                settings.spot_shadow_resolution)),
+                     "the shadow atlas has room for a shadow map of any light");
     auto device = detail::Device::create(settings, window);
     if (!device) {
         return std::unexpected(std::move(device).error());

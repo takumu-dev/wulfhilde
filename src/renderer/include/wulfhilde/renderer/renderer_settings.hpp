@@ -79,6 +79,38 @@ struct RendererSettings {
     /// opening that would start a view is filled flat, as past `nested_view_limit`. Any value below
     /// 1 breaks a precondition of the renderer's creation.
     std::size_t view_limit = 16;
+
+    /// How many bytes of device memory the atlas that holds shadow maps may take, fixed for the
+    /// renderer's life: 64 MB by default, which holds those of ten point lights at their default
+    /// resolution.
+    ///
+    /// It holds at least the six faces of a cube, at 4 bytes a texel, as large as the larger of
+    /// `point_shadow_resolution` and `spot_shadow_resolution`; any less breaks a precondition of
+    /// the renderer's creation.
+    ///
+    /// A shadow map stays in the atlas until its place is needed for another, and those of the
+    /// lights seen least recently go first, so a larger atlas renders fewer shadow maps again.
+    std::size_t shadow_atlas_budget = std::size_t{64} * 1024 * 1024;
+
+    /// How many shadow maps a frame renders at most, 1 or more, those of the nearest lights first.
+    ///
+    /// A shadow map is rendered when its light first comes into sight, and kept in the atlas, so
+    /// most frames render none. Those of the lights in sight from a map's start position are all
+    /// rendered as the map is set, whatever this is. Any value below 1 breaks a precondition of the
+    /// renderer's creation.
+    std::size_t shadow_maps_per_frame = 4;
+
+    /// How many texels each side of each of the six faces of a point light's shadow map is, fixed
+    /// for the renderer's life: a power of two from 64 to 4096. Any other value breaks a
+    /// precondition of the renderer's creation.
+    ///
+    /// A spot light wider than 60° from its axis to its edge has such a shadow map too.
+    std::size_t point_shadow_resolution = 512;
+
+    /// How many texels each side of the one face of a spot light's shadow map is, fixed for the
+    /// renderer's life: a power of two from 64 to 4096. Any other value breaks a precondition of
+    /// the renderer's creation.
+    std::size_t spot_shadow_resolution = 1024;
 };
 
 } // namespace wulfhilde

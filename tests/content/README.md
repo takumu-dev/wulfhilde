@@ -170,16 +170,24 @@ light of 1,500 lumens hangs in the lobby, warm at 2,700 K, and one of 1,200 lume
 a cool blue its colour sets, each reaching 10 m or more, so that each floods through the corridor
 and round the corner into the other's room. A spot light of 4,000 lumens high in the gallery's
 east end points west and 20° down at its plaster west wall, at its full level within 10° of its axis
-and fading to nothing at 18°.
+and fading to nothing at 18°. These lights cast shadows.
+
+A doorway 1.5 m wide in the annex's south wall opens into the store, 4 m by 8 m, under 1 lux of white
+ambient light too. A wall 0.2 m thick stands out 2.5 m from its west side, halfway down it. Behind
+the wall, as seen from the doorway, hangs a white point light of 1,500 lumens whose `shadows` is
+`false`, and whose range of 5.5 m ends short of the annex. It leaks past the wall onto the floor
+before it, as such a light does.
 
 - **Cases**: a material's emission at its own nits, and at a surface's; the map's ambient light and
   a sector's own, stepping down at the portal between them; glTF's metallic-roughness materials
   with every property, and specular anti-aliasing on a glossy floor with relief; point lights
   flooding round a corner through ordinary portals, one set by its temperature and one by its
-  colour; a spot light with inner and outer cones.
+  colour; a spot light with inner and outer cones; shadows cast through ordinary portals, by walls
+  and by the sides of openings; and a light that casts none.
 - **Cameras**: `emission`, across the hall at the two lamps; `ambient`, from the hall through the
   doorway into the annex; `flood`, from the corridor into the lobby and the gallery round the
-  corner; `spot`, across the gallery at the spot light's patch on its west wall.
+  corner; `spot`, across the gallery at the spot light's patch on its west wall; `leak`, from the
+  store's north-east corner at the wall that its light leaks past.
 - **Benchmark walk**: `tour`, 6.75 s: east through the doorway into the annex, back into the hall,
   and round to stand facing the lamps.
 - **Needs eyes**: the steel reads as metal and the tiles and plaster as stone, and the tiles' joints
@@ -187,10 +195,14 @@ and fading to nothing at 18°.
   glow without lighting the floor or the walls beside them, the right one five times as bright as
   the left; the annex is darker and warmer than the hall, with the step in brightness exactly at
   the opening, and exposure eases between them as the player walks through; in the west wing, the
-  lobby is lit warm and the gallery cool, each light reaching the corridor and the far room round
-  the corner, the light falling off smoothly with no edge where it ends; the spot light's patch is
-  even within its inner cone and fades without a hard edge; and nothing yet casts shadows, so each
-  light reaches walls it couldn't see.
+  lobby is lit warm and the gallery cool, each light reaching into the corridor as far as the sides
+  of its doorway let it, the light falling off smoothly with no edge where it ends; the spot light's
+  patch is even within its inner cone and fades without a hard edge; no lit surface shows shadow
+  acne, which is stripes or specks of shadow that nothing casts, least of all where a light grazes a
+  wall or the ceiling beside it; no shadow shows peter-panning, which is a gap of light between it
+  and the foot of the wall that casts it, nor does light leak along the corners of a sector; shadows
+  don't crawl or flicker as the player walks, nor pop in as a light comes into sight; and in the
+  store, the floor before the wall is lit by the light behind it, with no shadow.
 
 ### `slopes`
 

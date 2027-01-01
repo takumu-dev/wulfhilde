@@ -51,7 +51,8 @@ struct Light {
     /// gives, or that of a black body at its temperature, at the luminance of white.
     Color color{};
 
-    /// Whether it casts shadows.
+    /// Whether it casts shadows. Without them, its light reaches every surface that faces it within
+    /// its range in the sectors it floods, even behind a wall.
     bool shadows = true;
 
     /// The cone a spot light shines within, or nothing for a point light, which shines every way.

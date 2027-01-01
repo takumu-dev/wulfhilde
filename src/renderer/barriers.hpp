@@ -18,9 +18,17 @@ inline constexpr BarrierScope no_earlier_work{};
 /// signalled after every command takes its place.
 inline constexpr BarrierScope no_later_work{};
 
-/// Records a barrier that moves the whole of an image, every mip level of it, from one layout to
-/// another, after the work in `before` and ahead of the work in `after`. The aspects are those of
-/// its format.
+/// The side of a barrier that draws into a depth target, testing against it too.
+inline constexpr BarrierScope depth_attachment_access{
+    .stages =
+        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+    .access = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+              VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+};
+
+/// Records a barrier that moves the whole of an image, every mip level and layer of it, from one
+/// layout to another, after the work in `before` and ahead of the work in `after`. The aspects are
+/// those of its format.
 inline void record_image_barrier(VkCommandBuffer commands, VkImage image, VkImageLayout from,
                                  VkImageLayout to, BarrierScope before, BarrierScope after,
                                  VkImageAspectFlags aspects = VK_IMAGE_ASPECT_COLOR_BIT) {
@@ -39,7 +47,7 @@ inline void record_image_barrier(VkCommandBuffer commands, VkImage image, VkImag
             {
                 .aspectMask = aspects,
                 .levelCount = VK_REMAINING_MIP_LEVELS,
-                .layerCount = 1,
+                .layerCount = VK_REMAINING_ARRAY_LAYERS,
             },
     };
     const VkDependencyInfo dependency{

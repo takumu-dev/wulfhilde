@@ -403,7 +403,7 @@
           "maximum": 40000
         },
         "shadows": {
-          "description": "Whether the light casts shadows. Defaults to true.",
+          "description": "Whether the light casts shadows. Without them, its light reaches behind the walls of the sectors it floods. Defaults to true.",
           "type": "boolean"
         },
         "yaw": {
