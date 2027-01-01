@@ -1,0 +1,1 @@
+light_shadows_not_a_boolean.map.json:20:117: expected a boolean, not a string (/lights/0/shadows)

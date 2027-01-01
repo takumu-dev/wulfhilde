@@ -1,0 +1,1 @@
+light_color_and_temperature.map.json:20:143: the light has both "color" and "temperature", but may have only one of them (/lights/0/temperature)

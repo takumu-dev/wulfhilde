@@ -1,0 +1,1 @@
+loader_only/light_outside_sector.map.json:20:65: the light's point, (2, 2, 3.5), lies outside its sector "hall" (/lights/0/location/point)

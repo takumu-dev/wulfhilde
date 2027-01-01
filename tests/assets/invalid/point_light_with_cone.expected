@@ -1,0 +1,2 @@
+point_light_with_cone.map.json:20:106: a light has no member "inner" (/lights/0/inner)
+point_light_with_cone.map.json:20:119: a light has no member "outer" (/lights/0/outer)

@@ -1,0 +1,1 @@
+light_lumens_out_of_range.map.json:20:88: -100 lumens isn't a light level, which is 0 or more (/lights/0/lumens)

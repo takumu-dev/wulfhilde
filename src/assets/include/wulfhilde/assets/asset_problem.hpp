@@ -32,6 +32,7 @@ enum class AssetProblemCode : std::uint8_t {
     member_without_texture,   ///< A member that applies only to a texture, such as `channel` or a
                               ///< material's `size`, is written where there is no texture.
     unknown_channel,          ///< A `channel` isn't one of `r`, `g`, `b` and `a`.
+    unknown_light_type,       ///< A map's light's `type` isn't one of `point` and `spot`.
     invalid_asset_path,       ///< An asset path breaks the syntax of one.
     color_out_of_range,       ///< A component of a colour is outside 0 to 1.
     light_level_out_of_range, ///< A light level, in nits, is below 0.

@@ -1,0 +1,3 @@
+spot_light_without_cone.map.json:20:5: the light has no "yaw", which it must have (/lights/0)
+spot_light_without_cone.map.json:20:5: the light has no "inner", which it must have (/lights/0)
+spot_light_without_cone.map.json:20:5: the light has no "outer", which it must have (/lights/0)

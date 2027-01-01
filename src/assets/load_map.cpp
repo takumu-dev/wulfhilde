@@ -53,6 +53,8 @@ MapProblemCode map_problem_code(AssetProblemCode code) {
         return MapProblemCode::number_out_of_range;
     case AssetProblemCode::conflicting_members:
         return MapProblemCode::conflicting_members;
+    case AssetProblemCode::unknown_light_type:
+        return MapProblemCode::unknown_light_type;
     case AssetProblemCode::member_without_texture:
     case AssetProblemCode::unknown_channel:
     case AssetProblemCode::invalid_asset_path:

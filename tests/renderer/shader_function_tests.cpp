@@ -11,9 +11,11 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <numbers>
 #include <span>
 #include <vector>
 
@@ -23,6 +25,7 @@ namespace {
 #include "ambient_response_tests_spirv.h"
 #include "brdf_tests_spirv.h"
 #include "exposure_tests_spirv.h"
+#include "light_reaching_tests_spirv.h"
 #include "luminance_tests_spirv.h"
 #include "matrix_layout_tests_spirv.h"
 #include "specular_anti_aliasing_tests_spirv.h"
@@ -32,6 +35,7 @@ using AgxTable = wulfhilde::detail::TableConstants;
 using AmbientTable = wulfhilde::detail::TableConstants;
 using BrdfTable = wulfhilde::detail::TableConstants;
 using ExposureTable = wulfhilde::detail::TableConstants;
+using LightTable = wulfhilde::detail::TableConstants;
 using LuminanceTable = wulfhilde::detail::TableConstants;
 using MatrixTable = wulfhilde::detail::TableConstants;
 using SrgbTable = wulfhilde::detail::TableConstants;
@@ -58,6 +62,25 @@ struct AmbientRow {
     float normal_dot_eye = 0.0F;
 };
 
+struct LightShading {
+    wulfhilde::Vector3 position{};
+    float range = 0.0F;
+    wulfhilde::Vector3 intensity{};
+    wulfhilde::Vector3 direction{};
+    float cone_scale = 0.0F;
+    float cone_offset = 1.0F;
+};
+
+struct LightRow {
+    LightShading light;
+    wulfhilde::Vector3 point{};
+};
+
+struct LightReached {
+    wulfhilde::Vector3 illuminance{};
+    wulfhilde::Vector3 toward_light{};
+};
+
 struct WideningRow {
     float roughness = 0.0F;
     wulfhilde::Vector3 normal_dx{};
@@ -68,6 +91,7 @@ struct WideningRow {
 #include "ambient_response_tests_layout.hpp"       // IWYU pragma: keep
 #include "brdf_tests_layout.hpp"                   // IWYU pragma: keep
 #include "exposure_tests_layout.hpp"               // IWYU pragma: keep
+#include "light_reaching_tests_layout.hpp"         // IWYU pragma: keep
 #include "luminance_tests_layout.hpp"              // IWYU pragma: keep
 #include "matrix_layout_tests_layout.hpp"          // IWYU pragma: keep
 #include "specular_anti_aliasing_tests_layout.hpp" // IWYU pragma: keep
@@ -375,6 +399,73 @@ TEST_CASE_METHOD(GpuTest,
     check_color(responses.at(8), grey(0.5029365F), 1e-5);
     check_color(responses.at(9), grey(0.3143679F), 1e-5);
     check_color(responses.at(10), {.x = 0.8102179F, .y = 0.0985352F, .z = 0.0985352F}, 1e-5);
+}
+
+TEST_CASE_METHOD(GpuTest,
+                 "a light gives a point its intensity over the square of its distance, windowed "
+                 "to nothing at its range, and faded across a spot light's cone",
+                 "[renderer]") {
+    // A white point light of 100 cd, reaching 10 m, at the origin.
+    constexpr LightShading bulb{
+        .range = 10.0F,
+        .intensity = {.x = 100.0F, .y = 100.0F, .z = 100.0F},
+    };
+    // The same light as a spot pointing down, at its full level within 20° of its axis and fading
+    // to nothing at 30°: its attenuation's line runs from 0 at the cosine of 30° to 1 at that of
+    // 20°.
+    const auto spot = [&bulb] {
+        auto light = bulb;
+        light.direction = {.z = -1.0F};
+        const auto inner = std::cos(20.0 * std::numbers::pi / 180.0);
+        const auto outer = std::cos(30.0 * std::numbers::pi / 180.0);
+        light.cone_scale = static_cast<float>(1.0 / (inner - outer));
+        light.cone_offset = static_cast<float>(-outer / (inner - outer));
+        return light;
+    }();
+    // A point 2 m from the light, down and turned from straight down by an angle.
+    const auto below = [](double degrees) {
+        const auto radians = degrees * std::numbers::pi / 180.0;
+        return wulfhilde::Vector3{
+            .x = static_cast<float>(2.0 * std::sin(radians)),
+            .z = static_cast<float>(-2.0 * std::cos(radians)),
+        };
+    };
+    auto tinted = bulb;
+    tinted.intensity = {.x = 100.0F, .y = 50.0F, .z = 25.0F};
+    const std::array rows{
+        // 2 m below, the window, 1 - (4/100)², leaves almost all of 100/4 lux.
+        LightRow{.light = bulb, .point = {.z = -2.0F}},
+        // At half its range, the window leaves (1 - (1/2)⁴)² of the light.
+        LightRow{.light = bulb, .point = {.x = 5.0F}},
+        LightRow{.light = bulb, .point = {.y = 10.0F}},
+        LightRow{.light = bulb, .point = {.y = -12.0F}},
+        // Within a centimetre, the light is as at a centimetre.
+        LightRow{.light = bulb, .point = {.z = 0.001F}},
+        LightRow{.light = tinted, .point = {.z = -2.0F}},
+        LightRow{.light = spot, .point = below(10.0)},
+        LightRow{.light = spot, .point = below(25.0)},
+        LightRow{.light = spot, .point = below(40.0)},
+        LightRow{.light = spot, .point = {.z = 2.0F}},
+    };
+
+    const auto reached =
+        run_table<LightReached>(light_reaching_tests_spirv, "light_reaching_rows", rows);
+
+    check_color(reached.at(0).illuminance, grey(24.920064F), 1e-4);
+    check_color(reached.at(0).toward_light, up, 1e-6);
+    check_color(reached.at(1).illuminance, grey(3.515625F), 1e-5);
+    check_color(reached.at(1).toward_light, {.x = -1.0F}, 1e-6);
+    check_color(reached.at(2).illuminance, black, 1e-6);
+    check_color(reached.at(3).illuminance, black, 1e-6);
+    check_color(reached.at(4).illuminance, grey(1e6F), 1.0);
+    check_color(reached.at(4).toward_light, {.z = -1.0F}, 1e-5);
+    check_color(reached.at(5).illuminance, {.x = 24.920064F, .y = 12.460032F, .z = 6.230016F},
+                1e-4);
+    check_color(reached.at(6).illuminance, grey(24.920064F), 1e-4);
+    // At 25°, the line has reached 0.5468 of the way, and its square is 0.2990.
+    check_color(reached.at(7).illuminance, grey(7.451281F), 1e-3);
+    check_color(reached.at(8).illuminance, black, 1e-6);
+    check_color(reached.at(9).illuminance, black, 1e-6);
 }
 
 TEST_CASE_METHOD(GpuTest,

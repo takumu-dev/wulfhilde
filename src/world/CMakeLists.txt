@@ -4,6 +4,7 @@ wulfhilde_add_module(world
         include/wulfhilde/world/asset_path.hpp
         include/wulfhilde/world/exposure.hpp
         include/wulfhilde/world/ids.hpp
+        include/wulfhilde/world/light.hpp
         include/wulfhilde/world/location.hpp
         include/wulfhilde/world/map.hpp
         include/wulfhilde/world/map_description.hpp

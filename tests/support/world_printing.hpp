@@ -8,6 +8,7 @@
 #include <wulfhilde/core/id.hpp>
 #include <wulfhilde/world/ambient_light.hpp>
 #include <wulfhilde/world/exposure.hpp>
+#include <wulfhilde/world/light.hpp>
 #include <wulfhilde/world/location.hpp>
 #include <wulfhilde/world/map_problem.hpp>
 #include <wulfhilde/world/opening.hpp>
@@ -81,6 +82,16 @@ template <> struct Catch::StringMaker<wulfhilde::Location> {
         return std::format("{} in sector #{}",
                            Catch::StringMaker<wulfhilde::Vector3>::convert(location.point),
                            location.sector.index());
+    }
+};
+
+template <> struct Catch::StringMaker<wulfhilde::SpotCone> {
+    static std::string convert(const wulfhilde::SpotCone& cone) {
+        return std::format("cone about yaw {} and pitch {}, from {} to {}",
+                           Catch::StringMaker<wulfhilde::Angle>::convert(cone.yaw),
+                           Catch::StringMaker<wulfhilde::Angle>::convert(cone.pitch),
+                           Catch::StringMaker<wulfhilde::Angle>::convert(cone.inner),
+                           Catch::StringMaker<wulfhilde::Angle>::convert(cone.outer));
     }
 };
 

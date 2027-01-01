@@ -215,6 +215,14 @@ std::optional<std::string> read_string(const Field& field, JsonFile& file) {
     return std::string{*string};
 }
 
+std::optional<bool> read_boolean(const Field& field, JsonFile& file) {
+    const auto boolean = field.value.as_bool();
+    if (!boolean) {
+        report_wrong_type(field, "a boolean", file);
+    }
+    return boolean;
+}
+
 std::optional<float> read_number(const Field& field, JsonFile& file) {
     const auto number = field.value.as_number();
     if (!number) {

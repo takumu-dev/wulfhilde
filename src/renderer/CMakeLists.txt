@@ -34,6 +34,8 @@ wulfhilde_add_module(renderer
         image.cpp
         instance.cpp
         instance.hpp
+        light_views.cpp
+        light_views.hpp
         memory.cpp
         memory.hpp
         owned_handle.hpp
@@ -81,6 +83,7 @@ wulfhilde_renderer_settings(wulfhilde_renderer)
 
 wulfhilde_add_shaders(wulfhilde_renderer
     SOURCES
+        shaders/clusters.slang
         shaders/culling.slang
         shaders/fills.slang
         shaders/metering.slang

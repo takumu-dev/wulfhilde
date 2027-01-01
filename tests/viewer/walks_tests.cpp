@@ -245,6 +245,40 @@ TEST_CASE("lights: from the hall, the body walks east through the doorway into t
     check_walk(walked, {.sectors = {"hall", "annex"}});
 }
 
+TEST_CASE("lights: from the hall, the body walks west into the lobby, south down the corridor and "
+          "west into the gallery",
+          "[viewer]") {
+    const auto map = load_test_map("lights");
+    const auto left = wulfhilde::Angle::degrees(90.0F);
+
+    const auto walked = walk(map, {
+                                      {
+                                          .actions = {.forward = 1.0F},
+                                          .turn = 2.0F * left,
+                                          .until = "lobby",
+                                          .timeout = 4.0F,
+                                      },
+                                      // On to the lobby's west wall, above the corridor.
+                                      {.actions = {.forward = 1.0F}, .timeout = 1.5F},
+                                      {
+                                          .actions = {.forward = 1.0F},
+                                          .turn = left,
+                                          .until = "corridor",
+                                          .timeout = 4.0F,
+                                      },
+                                      // Down the corridor, to beside the gallery's doorway.
+                                      {.actions = {.forward = 1.0F}, .timeout = 0.75F},
+                                      {
+                                          .actions = {.forward = 1.0F},
+                                          .turn = -left,
+                                          .until = "gallery",
+                                          .timeout = 4.0F,
+                                      },
+                                  });
+
+    check_walk(walked, {.sectors = {"hall", "lobby", "corridor", "gallery"}});
+}
+
 TEST_CASE("overlap: walking south from the start, the body crosses the bridge to the bank, staying "
           "on it",
           "[viewer]") {
