@@ -7,8 +7,11 @@
 # when its tag is missing. The Windows job runs on CircleCI's Windows Server image, at a dated tag,
 # which the scripts in ci/windows/ set up with MSVC and lavapipe.
 #
-# The Windows job costs far more to run than the Linux ones, so it runs on pull requests and on
-# Monday's schedule, and doesn't repeat when a branch that passed it merges into main or develop.
+# The Windows job is paused, so no MSVC preset is tested. CircleCI keeps a cache for 15 days at most,
+# and without one the ports take most of the hour a job may run. To resume it, add `windows` to the
+# jobs of the `full` workflow and to what its `ci` job requires. It costs far more to run than the
+# Linux jobs, so it then runs on pull requests and on Monday's schedule, and doesn't repeat when a
+# branch that passed it merges into main or develop.
 version: 2.1
 
 parameters:
@@ -285,7 +288,6 @@ workflows:
           triplet: x64-linux
           restore-only: true
           requires: [image]
-      - windows
       - ci:
           requires:
             - image
@@ -298,7 +300,6 @@ workflows:
             - sanitize
             - tidy
             - lint
-            - windows
 
   merged:
     when:
