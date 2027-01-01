@@ -11,10 +11,14 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# A program that fails is a broken promise to report, whatever the calling script has set.
+$PSNativeCommandUseErrorActionPreference = $false
 
 & (Join-Path $PSScriptRoot 'enter-msvc.ps1') -Version $MsvcVersion
-# Ahead of the CMake and Ninja that Visual Studio's own tools put on the PATH.
-$env:PATH = "$(Join-Path $env:CI_TOOLS 'Scripts');$env:PATH"
+# CircleCI's job installs CMake and Ninja here, off the PATH.
+if (Test-Path env:CI_TOOLS) {
+    $env:PATH = "$(Join-Path $env:CI_TOOLS 'Scripts');$env:PATH"
+}
 
 $failures = 0
 
@@ -89,8 +93,8 @@ if ($null -ne $cmake) {
 }
 Expect 'Ninja is on the PATH' '^\d+\.\d+' 'ninja' @('--version')
 
-# Lavapipe is the only device. The machine has no GPU, so anything else would be a driver the
-# jobs didn't install.
+# Lavapipe is the only device. Anything else would be the machine's own GPU, or a driver that CI
+# didn't install.
 $summary = Invoke-Program 'lavapipe is the Vulkan device' 'vulkaninfo' @('--summary')
 if ($null -ne $summary) {
     $devices = @(

@@ -1,6 +1,7 @@
 # Sets up the process it runs in as a developer command prompt for one MSVC toolset would be: runs
 # vcvarsall.bat for x64 at that toolset, and sets the variables it sets or changes, all but
-# VCPKG_ROOT, for the rest of the process.
+# VCPKG_ROOT, for the rest of the process. The CMake and Ninja that were on the PATH stay first on
+# it, ahead of those that Visual Studio's own tools put there.
 param(
     # The MSVC toolset to set up, such as 14.52.
     [Parameter(Mandatory)]
@@ -16,6 +17,11 @@ if (-not $vs) {
     throw 'enter-msvc: no Visual Studio with the C++ tools is installed'
 }
 $vcvarsall = Join-Path $vs 'VC\Auxiliary\Build\vcvarsall.bat'
+
+$tools = @(
+    Get-Command cmake, ninja -CommandType Application -ErrorAction SilentlyContinue |
+        ForEach-Object { Split-Path -Parent $_.Source } | Select-Object -Unique
+)
 
 $before = @{}
 Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }
@@ -45,6 +51,7 @@ foreach ($line in $lines) {
         Set-Item -Path "env:$name" -Value $value
     }
 }
+$env:PATH = ($tools + $env:PATH) -join ';'
 if (-not $toolset) {
     throw "enter-msvc: vcvarsall.bat set up no MSVC toolset for $Version"
 }
