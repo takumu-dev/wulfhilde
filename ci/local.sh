@@ -11,7 +11,7 @@
 # then it sets no status. Its directories are:
 #
 #   WULFHILDE_CI_DIR           in WSL's own file system, ~/wulfhilde by default: vcpkg, its binary
-#                              cache, the clone under test, and logs/<commit>/
+#                              cache, the clone under test, and logs/<commit>/<start of the run>/
 #   WULFHILDE_CI_WINDOWS_DIR   on a Windows drive, /mnt/w/wulfhilde by default: the same for
 #                              Windows, and the tools it needs
 #
@@ -38,14 +38,17 @@ stop() {
     exit 2
 }
 
+# Whether the list given first holds the preset given second.
+holds() {
+    case " $1 " in *" $2 "*) return 0 ;; *) return 1 ;; esac
+}
+
 # --- What to run ---
 
 presets=$*
 for preset in $presets; do
-    case " $linux_presets $windows_presets " in
-        *" $preset "*) ;;
-        *) stop "there is no preset named $preset; there are $linux_presets $windows_presets" ;;
-    esac
+    holds "$linux_presets $windows_presets" "$preset" ||
+        stop "there is no preset named $preset; there are $linux_presets $windows_presets"
 done
 full=false
 if [ -z "$presets" ]; then
@@ -77,7 +80,7 @@ if $full; then
     gh auth status > /dev/null 2>&1 || stop "gh isn't signed in to GitHub, so it can't set the status"
 fi
 
-logs=$dir/logs/$commit
+logs=$dir/logs/$commit/$(date +%Y%m%dT%H%M%S)
 mkdir -p "$logs"
 
 # Runs a program of the image as the user, with the clone at /engine. Docker isn't rootless, and as
@@ -89,7 +92,8 @@ in_image() {
         --volume "$dir/vcpkg-cache:/opt/vcpkg-cache" --workdir /engine "$image" "$@" < /dev/null
 }
 
-# Runs ci/windows/local.ps1 of the clone on Windows, in that clone.
+# Runs ci/windows/local.ps1 of the clone on Windows, in that clone. With no preset, that sets
+# Windows up, or checks it again once it is.
 on_windows() (
     cd "$windows_dir/checkout"
     pwsh.exe -NoProfile -ExecutionPolicy Bypass -File ci/windows/local.ps1 \
@@ -98,8 +102,14 @@ on_windows() (
 
 set_up_linux() {
     image=ghcr.io/$repository-ci:$("$root/ci/image-tag.sh")
-    if ! docker image inspect "$image" > /dev/null 2>&1 && ! docker pull --quiet "$image"; then
-        echo "local: building $image, which couldn't be pulled"
+    if ! docker image inspect "$image" > /dev/null 2>&1 && ! pulled=$(docker pull "$image" 2>&1); then
+        # Only a tag that doesn't exist is built here. After any other failure, such as a timeout,
+        # the tag may be published, and a tag names one image for good.
+        case $pulled in
+            *"manifest unknown"* | *": not found"*) ;;
+            *) stop "$image couldn't be pulled: $pulled" ;;
+        esac
+        echo "local: building $image, which isn't published"
         docker build --tag "$image" "$root/ci/linux" > "$logs/image.log" 2>&1 ||
             stop "the image failed to build; see $logs/image.log"
         echo "local: to publish the image, run: docker push $image"
@@ -116,6 +126,8 @@ set_up_linux() {
         git clone --quiet --filter=blob:none --no-checkout https://github.com/microsoft/vcpkg "$dir/vcpkg"
     fi
     if [ "$(git -C "$dir/vcpkg" rev-parse HEAD)" != "$baseline" ] || [ ! -x "$dir/vcpkg/vcpkg" ]; then
+        # Gone first, so that a bootstrap that fails isn't taken for done by the next run.
+        rm -f "$dir/vcpkg/vcpkg"
         git -C "$dir/vcpkg" fetch --quiet origin
         git -C "$dir/vcpkg" checkout --quiet "$baseline"
         in_image /opt/vcpkg/bootstrap-vcpkg.sh -disableMetrics
@@ -132,17 +144,17 @@ set_up_windows() {
     on_windows
 }
 
-needs() {
-    for preset in $presets; do
-        case " $1 " in *" $preset "*) return 0 ;; esac
-    done
-    return 1
-}
-if needs "$linux_presets"; then
-    set_up_linux
-fi
-if needs "$windows_presets"; then
+linux=false
+windows=false
+for preset in $presets; do
+    if holds "$linux_presets" "$preset"; then linux=true; else windows=true; fi
+done
+# Windows first, since it is the quicker to refuse.
+if $windows; then
     set_up_windows
+fi
+if $linux; then
+    set_up_linux
 fi
 
 # --- The presets ---
@@ -156,29 +168,30 @@ echo "local: testing $commit"
 failed=
 for preset in $presets; do
     started=$(date +%s)
-    rm -rf "${logs:?}/$preset"
-    status=0
-    case " $linux_presets " in
-        *" $preset "*)
-            clone=$dir/checkout
-            vcpkg=$dir/vcpkg
-            in_image cmake --workflow --preset "$preset" > "$logs/$preset.log" 2>&1 || status=$?
-            # Docker's own failures, as opposed to the preset's.
-            case $status in 125 | 126 | 127) stop "Docker couldn't run $preset; see $logs/$preset.log" ;; esac
-            ;;
-        *)
-            clone=$windows_dir/checkout
-            vcpkg=$windows_dir/vcpkg
-            on_windows -Preset "$preset" > "$logs/$preset.log" 2>&1 || status=$?
-            ;;
-    esac
+    passed=true
+    if holds "$linux_presets" "$preset"; then
+        clone=$dir/checkout
+        vcpkg=$dir/vcpkg
+        in_image cmake --workflow --preset "$preset" > "$logs/$preset.log" 2>&1 || passed=false
+    else
+        clone=$windows_dir/checkout
+        vcpkg=$windows_dir/vcpkg
+        on_windows -Preset "$preset" > "$logs/$preset.log" 2>&1 || passed=false
+    fi
     minutes=$((($(date +%s) - started + 30) / 60))
-    if [ "$status" -eq 0 ]; then
+    if $passed; then
         tests=$(grep -Eo 'tests passed.* out of [0-9]+' "$logs/$preset.log" | grep -Eo '[0-9]+$' || true)
         echo "$preset: passed${tests:+, $tests tests}, in $minutes min"
     else
-        failed="$failed $preset"
         keep_logs "$preset" "$clone" "$vcpkg"
+        # The preset may have failed for a fault in the machine, which says nothing of the commit.
+        if holds "$linux_presets" "$preset"; then
+            in_image true || stop "Docker broke during $preset; see $logs/$preset.log"
+        else
+            on_windows > "$logs/windows.log" 2>&1 ||
+                stop "Windows broke during $preset; see $logs/$preset.log and $logs/windows.log"
+        fi
+        failed="$failed $preset"
         echo "$preset: FAILED, in $minutes min; see $logs/$preset.log"
     fi
     rm -rf "${clone:?}/build/$preset"
@@ -192,7 +205,8 @@ if $full; then
         description="Every preset passed"
     else
         state=failure
-        description="Failed:$failed"
+        # Not their names, which together are longer than GitHub lets a description be.
+        description="$(echo "$failed" | wc -w) of $(echo "$presets" | wc -w) presets failed"
     fi
     attempts=0
     until gh api --silent --method POST "repos/$repository/statuses/$commit" \
