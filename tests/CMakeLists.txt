@@ -150,6 +150,7 @@ function(wulfhilde_add_precondition_test module name)
     set_tests_properties("${test_name}" PROPERTIES LABELS unit WILL_FAIL TRUE)
 endfunction()
 
+add_subdirectory(ci)
 add_subdirectory(cmake)
 add_subdirectory(consumers)
 add_subdirectory(core)
