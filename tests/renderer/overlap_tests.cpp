@@ -19,6 +19,7 @@
 
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <array>
@@ -193,6 +194,104 @@ wulfhilde::MapDescription bridge_map(float bridge_floor) {
             },
         .start = {.sector = "yard", .point = {.x = 1.0F, .y = 4.0F}},
     };
+}
+
+// Where a map's points stand: turned to the left about the origin, and then moved.
+struct Placement {
+    Angle turn{};
+    Vector2 move{};
+
+    [[nodiscard]] Vector2 operator()(Vector2 point) const {
+        const auto cos = wulfhilde::cos(turn);
+        const auto sin = wulfhilde::sin(turn);
+        return Vector2{
+                   .x = (cos * point.x) - (sin * point.y),
+                   .y = (sin * point.x) + (cos * point.y),
+               } +
+               move;
+    }
+
+    [[nodiscard]] Vector3 operator()(Vector3 point) const {
+        const auto placed = (*this)(Vector2{.x = point.x, .y = point.y});
+        return {.x = placed.x, .y = placed.y, .z = point.z};
+    }
+};
+
+// Places near and far from the origin that a test runs in, one after another.
+Placement placements() {
+    return GENERATE(
+        Placement{}, Placement{.turn = Angle::degrees(30.0F), .move = {.x = 3000.0F, .y = 3000.0F}},
+        Placement{.turn = Angle::degrees(77.0F), .move = {.x = 4000.0F, .y = -4060.0F}},
+        Placement{.turn = Angle::degrees(200.0F), .move = {.x = -4050.0F, .y = 4050.0F}});
+}
+
+// A hall from (0, 0) to (16, 4), 3 m high, round an inner sector as high as it is from (3, 1) to
+// (4, 3), open to it on all four sides. A shed stands through the hall's west wall, from
+// (-3, 3.5) to (0.2, 3.9), and shares its space, with no portal between them.
+//
+// The hall's floor is red, its ceiling magenta, and its walls yellow, apart from its east wall,
+// which is blue. The inner sector's floor is green and its ceiling cyan.
+wulfhilde::MapDescription hall_map(const Placement& placed = {}) {
+    constexpr std::array corners{
+        Vector2{.x = 3.0F, .y = 1.0F},
+        Vector2{.x = 4.0F, .y = 1.0F},
+        Vector2{.x = 4.0F, .y = 3.0F},
+        Vector2{.x = 3.0F, .y = 3.0F},
+    };
+    constexpr std::array<std::string_view, 4> inner_ids{"south", "east", "north", "west"};
+    constexpr std::array<std::string_view, 4> hall_ids{
+        "hall-south",
+        "hall-east",
+        "hall-north",
+        "hall-west",
+    };
+    wulfhilde::MapDescription description{
+        .ambient = white_light,
+        .sectors =
+            {
+                sector("hall", 0.0F, "hall-floor", 3.0F, "hall-ceiling",
+                       {
+                           {.start = placed(Vector2{}), .material = "hall-wall"},
+                           {.start = placed(Vector2{.x = 16.0F}), .material = "hut"},
+                           {
+                               .start = placed(Vector2{.x = 16.0F, .y = 4.0F}),
+                               .material = "hall-wall",
+                           },
+                           {.start = placed(Vector2{.y = 4.0F}), .material = "hall-wall"},
+                       }),
+                sector("shed", 0.0F, "hall-floor", 3.0F, "hall-ceiling",
+                       {
+                           {.start = placed(Vector2{.x = -3.0F, .y = 3.5F}), .material = "band"},
+                           {.start = placed(Vector2{.x = 0.2F, .y = 3.5F}), .material = "band"},
+                           {.start = placed(Vector2{.x = 0.2F, .y = 3.9F}), .material = "band"},
+                           {.start = placed(Vector2{.x = -3.0F, .y = 3.9F}), .material = "band"},
+                       }),
+            },
+        .start = {.sector = "hall", .point = placed(Vector3{.x = 1.0F, .y = 1.0F})},
+    };
+    // The hall's loop round the inner sector runs the other way from the inner sector's own, so its
+    // walls come in the opposite order, each starting where the side it is linked to ends.
+    std::vector<WallSpec> inner;
+    auto& round_inner = description.sectors.front().loops.emplace_back();
+    for (std::size_t side = 0; side < corners.size(); ++side) {
+        inner.push_back({
+            .start = placed(corners.at(side)),
+            .material = "yard-wall",
+            .id = inner_ids.at(side),
+        });
+        const auto other_way = corners.size() - 1 - side;
+        round_inner.push_back({
+            .id = std::string(hall_ids.at(other_way)),
+            .start = placed(corners.at((other_way + 1) % corners.size())),
+            .surface = {.material = "yard-wall"},
+        });
+        description.portals.push_back({
+            .a = {.id = std::string(hall_ids.at(side))},
+            .b = {.id = std::string(inner_ids.at(side))},
+        });
+    }
+    description.sectors.push_back(sector("inner", 0.0F, "yard-floor", 3.0F, "yard-ceiling", inner));
+    return description;
 }
 
 // The base colour of each test material, by its asset path.
@@ -430,4 +529,98 @@ TEST_CASE_METHOD(GpuTest,
 
     CHECK(measure(over, camera(over)).views == 1);
     CHECK(measure(sunk, camera(sunk)).views == 3);
+}
+
+TEST_CASE_METHOD(GpuTest,
+                 "what a sector that shares its space holds beyond an inner sector is seen "
+                 "through it, wherever in the map it stands and whichever way it is turned",
+                 "[renderer]") {
+    const auto placed = placements();
+    const auto map = make_map(hall_map(placed));
+    auto renderer = renderer_of(map);
+    const auto seen = [&](Vector3 eye, Angle yaw, Angle pitch) {
+        return pixel_at(
+            render(renderer, camera_in(map, "hall", placed(eye), placed.turn + yaw, pitch)), 32,
+            32);
+    };
+    constexpr Vector3 eye{.x = 1.0F, .y = 1.4F, .z = 1.5F};
+
+    // In at the inner sector's west side, and out at its east: onto the hall's floor 7 m ahead,
+    // and its east wall. Then out at its north side, 2.5 m ahead, to the hall's north wall.
+    const auto floor = seen(eye, Angle{}, Angle::degrees(-12.0F));
+    const auto east_wall = seen(eye, Angle{}, Angle{});
+    const auto north_wall = seen(eye, Angle::degrees(32.6F), Angle{});
+
+    CAPTURE(placed.turn.in_degrees(), placed.move.x, placed.move.y);
+    CAPTURE(describe(floor), describe(east_wall), describe(north_wall));
+    CHECK(shows(floor, red));
+    CHECK(shows(east_wall, blue));
+    CHECK(shows(north_wall, yellow));
+}
+
+TEST_CASE_METHOD(GpuTest,
+                 "each opening out of an inner sector into space that is shared starts one view, "
+                 "wherever in the map it stands and whichever way it is turned",
+                 "[renderer]") {
+    const auto placed = placements();
+    const auto map = make_map(hall_map(placed));
+
+    // In at the inner sector's west side, seeing the other three. The hall beyond each sees the
+    // inner sector again, between the eye and where its view starts.
+    const auto facing_in = camera_in(map, "hall", placed(Vector3{.x = 1.0F, .y = 1.4F, .z = 1.7F}),
+                                     placed.turn + Angle::degrees(20.0F), Angle::degrees(-20.0F));
+
+    CAPTURE(placed.turn.in_degrees(), placed.move.x, placed.move.y);
+    CHECK(measure(map, facing_in).views == 4);
+}
+
+TEST_CASE_METHOD(GpuTest,
+                 "each opening out of a far inner sector starts one view, though the portals' "
+                 "transforms carry its sides a little off their matches",
+                 "[renderer]") {
+    // The hall, the place in the map that the portals carry its sides of the inner sector to, and
+    // how far the inner sector's corners are off that place. The last two are near the map's
+    // bounds, where rounding adds the most.
+    struct Far {
+        Placement hall{};
+        Placement inner{};
+        Vector2 off{};
+    };
+
+    const auto far = GENERATE(
+        Far{.inner = {.move = {.x = 100.0F}}, .off = {.y = -0.0019F}},
+        Far{.inner = {.move = {.x = 100.0F}}, .off = {.y = 0.0019F}},
+        Far{
+            .hall = {.turn = Angle::degrees(-163.0F), .move = {.x = 4050.0F, .y = -4050.0F}},
+            .inner = {.turn = Angle::degrees(-22.0F), .move = {.x = -4050.0F, .y = -4050.0F}},
+            .off = {.y = 0.0019F},
+        },
+        Far{
+            .hall = {.turn = Angle::degrees(131.0F), .move = {.x = -4050.0F, .y = -4050.0F}},
+            .inner = {.turn = Angle::degrees(256.0F), .move = {.x = -4050.0F, .y = 4050.0F}},
+            .off = {.x = -0.0019F},
+        });
+    auto description = hall_map(far.hall);
+    const auto moved_inner = hall_map(far.inner).sectors.back().loops.front();
+    auto& inner = description.sectors.back().loops.front();
+    for (std::size_t side = 0; side < inner.size(); ++side) {
+        inner.at(side).start = moved_inner.at(side).start + far.off;
+    }
+    const auto turn = far.inner.turn - far.hall.turn;
+    const auto to = far.inner.move - Placement{.turn = turn}(far.hall.move);
+    for (auto& portal : description.portals) {
+        portal.transform = wulfhilde::PortalTransformDescription{
+            .translation = {.x = to.x, .y = to.y},
+            .rotation = {.yaw = turn},
+        };
+    }
+    const auto map = make_map(std::move(description));
+
+    // In at the inner sector's west side, which starts a view too, seeing the other three.
+    const auto facing_in =
+        camera_in(map, "hall", far.hall(Vector3{.x = 1.0F, .y = 1.4F, .z = 1.7F}),
+                  far.hall.turn + Angle::degrees(20.0F), Angle::degrees(-20.0F));
+
+    CAPTURE(far.hall.turn.in_degrees(), far.off.x, far.off.y);
+    CHECK(measure(map, facing_in).views == 5);
 }
