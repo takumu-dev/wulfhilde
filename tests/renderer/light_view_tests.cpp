@@ -854,6 +854,24 @@ TEST_CASE_METHOD(GpuTest,
 }
 
 TEST_CASE_METHOD(GpuTest,
+                 "the floor under the eye shows beside an inner sector, whether or not another "
+                 "sector shares the space",
+                 "[renderer]") {
+    const auto light = point_light("hall", {.x = 1.0F, .y = 2.0F, .z = 1.5F}, 8'000.0F);
+    const auto under_the_eye = [&](Space space) {
+        const auto map = make_map(with_lights(hall_with_slabs(1, space), {light}));
+        return floor_at(map, "hall", {.x = 2.0F, .y = 2.0F});
+    };
+
+    const auto alone = under_the_eye(Space::its_own);
+    const auto shared = under_the_eye(Space::shared);
+
+    CAPTURE(describe(alone), describe(shared));
+    CHECK(alone.at(1) > 16);
+    CHECK(matches(alone, shared));
+}
+
+TEST_CASE_METHOD(GpuTest,
                  "a light falls once on what it reaches through more than one door of a hut, "
                  "whatever space lies inside",
                  "[renderer]") {

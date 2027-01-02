@@ -43,8 +43,8 @@ class Presentation;
 ///
 /// It draws only what a camera can see of a map. Walking from the camera's sector through each
 /// opening it sees into the sector beyond, it finds the part of the image each sector may be seen
-/// in, which shrinks at each opening. The GPU then culls each of those sectors' surfaces that lies
-/// wholly outside its sector's part of the image, and draws the rest in one multi-draw.
+/// in, which shrinks at each opening. It then leaves out each of those sectors' surfaces that lies
+/// wholly outside its sector's part of the image, and draws the rest, one draw for each.
 ///
 /// It shades with the map's point and spot lights in clustered forward shading. Each view's screen
 /// is cut into tiles, and its depth into slices that widen with distance, and a compute pass finds
