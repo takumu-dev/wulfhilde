@@ -36,7 +36,8 @@ class Presentation;
 ///
 /// It comes up only on a device that has every feature it needs: descriptor indexing,
 /// `multiDrawIndirect` and `drawIndirectCount`, `shaderClipDistance`, `scalarBlockLayout`,
-/// `samplerAnisotropy`, a 32-bit float depth format with stencil, and what Vulkan 1.3 guarantees.
+/// `samplerAnisotropy`, a 32-bit float depth format with stencil, one without that samplers can
+/// compare and filter, and what Vulkan 1.3 guarantees.
 /// It takes up Vulkan 1.4 where the device has it, and never needs it. Like every module, it is
 /// used from one thread. It draws frames into a window, or images into memory, or both.
 ///
@@ -51,6 +52,12 @@ class Presentation;
 /// light views hold any sector it sees, and of more than 256, the 256 whose range reaches nearest
 /// its eye. Each surface then shades with the lights of its cluster whose light views hold its
 /// sector.
+///
+/// A light's shadows come from its shadow map: how far the light sees each way it shines, in a cube
+/// of six faces for a point light, or a spot light wider than 60° from its axis to its edge, and in
+/// one face for any other spot light. Shadow maps are kept in one atlas of a fixed size, which the
+/// settings give, and rendered only when their light comes into sight without one, a few a frame.
+/// When the atlas is full, those of the lights seen least recently give up their places.
 ///
 /// It draws a map in linear light into a multisampled target of 16-bit floats, with 32-bit float
 /// depth, reversed so that it is 1 at the near plane, 5 cm from the eye, and 0 infinitely far
@@ -131,14 +138,28 @@ class Renderer {
     ///
     /// Each point and spot light floods once, from its sector through each opening it lies in front
     /// of and that lies partly within its range, into the sector beyond and on from there, and
-    /// these sectors are its light view. It stops at a transformed portal, and at an opening into
-    /// space another sector shares.
-    /// A surface in its light view reflects its light as glTF's BRDF does, if the light lies in
-    /// front of the surface: its lumens spread over the whole sphere, so that a spot light is as
-    /// bright within its cone as a point light of the same lumens, in its colour, over the square
-    /// of its distance, windowed to fall smoothly to nothing at its range, and across a spot
+    /// these sectors are its light view. Where a view starts, at a transformed portal or at an
+    /// opening into space another sector shares, a light view nested in that one starts, as deep as
+    /// the settings' nested light view limit: beyond a transformed portal the light shines on as a
+    /// virtual light, its image under the portal transform, and lights only what lies beyond the
+    /// portal's plane. A light that reaches a surface from one place in more than one of its light
+    /// views, such as through two doors, falls on it once.
+    /// A surface in one of its light views reflects its light as glTF's BRDF does, if the light
+    /// lies in front of the surface: its lumens spread over the whole sphere, so that a spot light
+    /// is as bright within its cone as a point light of the same lumens, in its colour, over the
+    /// square of its distance, windowed to fall smoothly to nothing at its range, and across a spot
     /// light's cone, faded from its full level at its inner angle to nothing at its outer one.
-    /// Nothing casts shadows yet.
+    ///
+    /// A light casts shadows unless its `shadows` is false: what reaches a surface is what the
+    /// light sees past everything that casts in the sectors of its light view, which is every
+    /// surface but a sky, from either side. In a nested light view it sees only through the
+    /// portal's opening, and past what casts in the light views that one is nested in, as far as
+    /// the portals it leaves them by. Shadows are filtered over three texels of the light's
+    /// shadow map. The shadow maps of the lights that an eye 1.65 m above the start position may
+    /// see, whichever way it looks, are rendered here, nearest first, as many as the settings'
+    /// shadow atlas holds. The rest are rendered as their lights come into sight, and a light
+    /// shines without shadows while it has no shadow map: until a frame within its limit renders
+    /// it, or while those of nearer lights leave it no place in the atlas.
     ///
     /// \param map The map. The renderer keeps a reference to it, so it must outlive the renderer,
     ///            or the next call of `set_map`.

@@ -279,6 +279,50 @@ TEST_CASE("lights: from the hall, the body walks west into the lobby, south down
     check_walk(walked, {.sectors = {"hall", "lobby", "corridor", "gallery"}});
 }
 
+TEST_CASE(
+    "lights: from the hall, the body walks south into the den, and on through its transformed "
+    "portal into the vault",
+    "[viewer]") {
+    const auto map = load_test_map("lights");
+
+    // From the start at (2, 3) to the middle of the den's doorway, then to the middle of the
+    // portal.
+    const auto toward_doorway = wulfhilde::Angle::radians(std::atan2(-3.0F, 4.75F));
+    const auto toward_portal = wulfhilde::Angle::radians(std::atan2(-8.0F, -0.75F));
+    const auto walked = walk(map, {
+                                      {
+                                          .actions = {.forward = 1.0F},
+                                          .turn = toward_doorway,
+                                          .until = "den",
+                                          .timeout = 4.0F,
+                                      },
+                                      {
+                                          .actions = {.forward = 1.0F},
+                                          .turn = toward_portal - toward_doorway,
+                                          .until = "vault",
+                                          .timeout = 4.0F,
+                                      },
+                                  });
+
+    check_walk(walked, {.sectors = {"hall", "den", "vault"}});
+}
+
+TEST_CASE("lights: from the hall, the body walks south down the chain of transformed portals",
+          "[viewer]") {
+    const auto map = load_test_map("lights");
+
+    const auto walked = walk(map, {
+                                      {
+                                          .actions = {.forward = 1.0F},
+                                          .turn = wulfhilde::Angle::degrees(-90.0F),
+                                          .until = "chain-4",
+                                          .timeout = 6.0F,
+                                      },
+                                  });
+
+    check_walk(walked, {.sectors = {"hall", "chain-1", "chain-2", "chain-3", "chain-4"}});
+}
+
 TEST_CASE("overlap: walking south from the start, the body crosses the bridge to the bank, staying "
           "on it",
           "[viewer]") {

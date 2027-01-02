@@ -11,6 +11,20 @@
       "loops": [
         [
           { "start": [0, 0], "surface": { "material": "materials/corrugated_steel" } },
+          {
+            "id": "hall-chain-1",
+            "start": [1, 0],
+            "surface": { "material": "materials/corrugated_steel", "offset": [1, 0] },
+            "upper": { "material": "materials/grid/upper_strip" }
+          },
+          { "start": [3, 0], "surface": { "material": "materials/corrugated_steel", "offset": [3, 0] } },
+          {
+            "id": "hall-den",
+            "start": [6, 0],
+            "surface": { "material": "materials/corrugated_steel", "offset": [6, 0] },
+            "upper": { "material": "materials/grid/upper_strip" }
+          },
+          { "start": [7.5, 0], "surface": { "material": "materials/corrugated_steel", "offset": [7.5, 0] } },
           { "start": [8, 0], "surface": { "material": "materials/plaster" } },
           {
             "id": "hall-annex",
@@ -38,11 +52,33 @@
       "loops": [
         [
           { "start": [8, 1], "surface": { "material": "materials/plaster" } },
+          { "id": "annex-store", "start": [9, 1], "surface": { "material": "materials/plaster" } },
+          { "start": [10.5, 1], "surface": { "material": "materials/plaster", "offset": [2.5, 0] } },
           { "start": [12, 1], "surface": { "material": "materials/corrugated_steel" } },
           { "start": [12, 5], "surface": { "material": "materials/plaster" } },
           { "start": [8, 5], "surface": { "material": "materials/plaster" } },
           { "id": "annex-hall", "start": [8, 4], "surface": { "material": "materials/plaster" } },
           { "start": [8, 2.5], "surface": { "material": "materials/plaster" } }
+        ]
+      ]
+    },
+    {
+      "id": "store",
+      "floor": { "height": 0, "material": "materials/tiles" },
+      "ceiling": { "height": 3, "material": "materials/grid/ceiling" },
+      "ambient": { "color": [1, 1, 1], "lux": 1 },
+      "loops": [
+        [
+          { "start": [8, -7], "surface": { "material": "materials/plaster" } },
+          { "start": [12, -7], "surface": { "material": "materials/plaster" } },
+          { "start": [12, 1], "surface": { "material": "materials/plaster" } },
+          { "id": "store-annex", "start": [10.5, 1], "surface": { "material": "materials/plaster" } },
+          { "start": [9, 1], "surface": { "material": "materials/plaster", "offset": [3, 0] } },
+          { "start": [8, 1], "surface": { "material": "materials/plaster" } },
+          { "start": [8, -3], "surface": { "material": "materials/plaster" } },
+          { "start": [10.5, -3], "surface": { "material": "materials/plaster" } },
+          { "start": [10.5, -3.2], "surface": { "material": "materials/plaster" } },
+          { "start": [8, -3.2], "surface": { "material": "materials/plaster", "offset": [4.2, 0] } }
         ]
       ]
     },
@@ -94,13 +130,154 @@
           { "start": [-9, 1], "surface": { "material": "materials/plaster" } }
         ]
       ]
+    },
+    {
+      "id": "den",
+      "floor": { "height": 0, "material": "materials/tiles" },
+      "ceiling": { "height": 3, "material": "materials/grid/ceiling" },
+      "ambient": { "color": [1, 1, 1], "lux": 1 },
+      "loops": [
+        [
+          { "start": [4, -8], "surface": { "material": "materials/plaster" } },
+          { "id": "den-vault", "start": [5.25, -8], "surface": { "material": "materials/grid/portal_side" } },
+          { "start": [6.75, -8], "surface": { "material": "materials/plaster", "offset": [2.75, 0] } },
+          { "start": [8, -8], "surface": { "material": "materials/plaster" } },
+          { "start": [8, 0], "surface": { "material": "materials/plaster" } },
+          { "id": "den-hall", "start": [7.5, 0], "surface": { "material": "materials/plaster" } },
+          { "start": [6, 0], "surface": { "material": "materials/plaster", "offset": [2, 0] } },
+          { "start": [4, 0], "surface": { "material": "materials/plaster" } }
+        ]
+      ]
+    },
+    {
+      "id": "vault",
+      "floor": { "height": 0, "material": "materials/tiles" },
+      "ceiling": { "height": 3, "material": "materials/grid/ceiling" },
+      "ambient": { "color": [1, 1, 1], "lux": 1 },
+      "loops": [
+        [
+          { "start": [44, -1.5], "surface": { "material": "materials/plaster" } },
+          { "start": [44, 3.5], "surface": { "material": "materials/plaster" } },
+          { "start": [40, 3.5], "surface": { "material": "materials/plaster" } },
+          {
+            "id": "vault-den",
+            "start": [40, 0.75],
+            "surface": { "material": "materials/grid/portal_side", "offset": [2.75, 0] }
+          },
+          { "start": [40, -0.75], "surface": { "material": "materials/plaster", "offset": [4.25, 0] } },
+          { "start": [40, -1.5], "surface": { "material": "materials/plaster" } }
+        ],
+        [
+          { "start": [42, 0.25], "surface": { "material": "materials/plaster" } },
+          { "start": [41.5, 0.25], "surface": { "material": "materials/plaster" } },
+          { "start": [41.5, 0.75], "surface": { "material": "materials/plaster" } },
+          { "start": [42, 0.75], "surface": { "material": "materials/plaster" } }
+        ]
+      ]
+    },
+    {
+      "id": "chain-1",
+      "floor": { "height": 0, "material": "materials/tiles" },
+      "ceiling": { "height": 3, "material": "materials/grid/ceiling" },
+      "ambient": { "color": [1, 1, 1], "lux": 1 },
+      "loops": [
+        [
+          { "start": [0.5, -3], "surface": { "material": "materials/plaster" } },
+          { "id": "chain-1-2", "start": [0.8, -3], "surface": { "material": "materials/grid/portal_side" } },
+          { "start": [3.2, -3], "surface": { "material": "materials/plaster", "offset": [2.7, 0] } },
+          { "start": [3.5, -3], "surface": { "material": "materials/plaster" } },
+          { "start": [3.5, 0], "surface": { "material": "materials/plaster" } },
+          {
+            "id": "chain-1-hall",
+            "start": [3, 0],
+            "surface": { "material": "materials/plaster", "offset": [0.5, 0] }
+          },
+          { "start": [1, 0], "surface": { "material": "materials/plaster", "offset": [2.5, 0] } },
+          { "start": [0.5, 0], "surface": { "material": "materials/plaster" } }
+        ]
+      ]
+    },
+    {
+      "id": "chain-2",
+      "floor": { "height": 0, "material": "materials/tiles" },
+      "ceiling": { "height": 3, "material": "materials/grid/ceiling" },
+      "ambient": { "color": [1, 1, 1], "lux": 1 },
+      "loops": [
+        [
+          { "start": [0.5, -25], "surface": { "material": "materials/plaster" } },
+          { "id": "chain-2-3", "start": [0.8, -25], "surface": { "material": "materials/grid/portal_side" } },
+          { "start": [3.2, -25], "surface": { "material": "materials/plaster", "offset": [2.7, 0] } },
+          { "start": [3.5, -25], "surface": { "material": "materials/plaster" } },
+          { "start": [3.5, -23], "surface": { "material": "materials/plaster" } },
+          { "id": "chain-2-1", "start": [3.2, -23], "surface": { "material": "materials/grid/portal_side" } },
+          { "start": [0.8, -23], "surface": { "material": "materials/plaster", "offset": [2.7, 0] } },
+          { "start": [0.5, -23], "surface": { "material": "materials/plaster" } }
+        ]
+      ]
+    },
+    {
+      "id": "chain-3",
+      "floor": { "height": 0, "material": "materials/tiles" },
+      "ceiling": { "height": 3, "material": "materials/grid/ceiling" },
+      "ambient": { "color": [1, 1, 1], "lux": 1 },
+      "loops": [
+        [
+          { "start": [0.5, -47], "surface": { "material": "materials/plaster" } },
+          { "id": "chain-3-4", "start": [0.8, -47], "surface": { "material": "materials/grid/portal_side" } },
+          { "start": [3.2, -47], "surface": { "material": "materials/plaster", "offset": [2.7, 0] } },
+          { "start": [3.5, -47], "surface": { "material": "materials/plaster" } },
+          { "start": [3.5, -45], "surface": { "material": "materials/plaster" } },
+          { "id": "chain-3-2", "start": [3.2, -45], "surface": { "material": "materials/grid/portal_side" } },
+          { "start": [0.8, -45], "surface": { "material": "materials/plaster", "offset": [2.7, 0] } },
+          { "start": [0.5, -45], "surface": { "material": "materials/plaster" } }
+        ]
+      ]
+    },
+    {
+      "id": "chain-4",
+      "floor": { "height": 0, "material": "materials/tiles" },
+      "ceiling": { "height": 3, "material": "materials/grid/ceiling" },
+      "ambient": { "color": [1, 1, 1], "lux": 1 },
+      "loops": [
+        [
+          { "start": [0.5, -69], "surface": { "material": "materials/plaster" } },
+          { "start": [3.5, -69], "surface": { "material": "materials/plaster" } },
+          { "start": [3.5, -67], "surface": { "material": "materials/plaster" } },
+          { "id": "chain-4-3", "start": [3.2, -67], "surface": { "material": "materials/grid/portal_side" } },
+          { "start": [0.8, -67], "surface": { "material": "materials/plaster", "offset": [2.7, 0] } },
+          { "start": [0.5, -67], "surface": { "material": "materials/plaster" } }
+        ]
+      ]
     }
   ],
   "portals": [
     { "a": { "wall": "hall-annex" }, "b": { "wall": "annex-hall" } },
+    { "a": { "wall": "annex-store" }, "b": { "wall": "store-annex" } },
     { "a": { "wall": "hall-lobby" }, "b": { "wall": "lobby-hall" } },
     { "a": { "wall": "lobby-corridor" }, "b": { "wall": "corridor-lobby" } },
-    { "a": { "wall": "corridor-gallery" }, "b": { "wall": "gallery-corridor" } }
+    { "a": { "wall": "corridor-gallery" }, "b": { "wall": "gallery-corridor" } },
+    { "a": { "wall": "hall-den" }, "b": { "wall": "den-hall" } },
+    {
+      "a": { "wall": "den-vault" },
+      "b": { "wall": "vault-den" },
+      "transform": { "translation": [32, -6, 0], "rotation": { "yaw": 90 } }
+    },
+    { "a": { "wall": "hall-chain-1" }, "b": { "wall": "chain-1-hall" } },
+    {
+      "a": { "wall": "chain-1-2" },
+      "b": { "wall": "chain-2-1" },
+      "transform": { "translation": [0, -20, 0] }
+    },
+    {
+      "a": { "wall": "chain-2-3" },
+      "b": { "wall": "chain-3-2" },
+      "transform": { "translation": [0, -20, 0] }
+    },
+    {
+      "a": { "wall": "chain-3-4" },
+      "b": { "wall": "chain-4-3" },
+      "transform": { "translation": [0, -20, 0] }
+    }
   ],
   "lights": [
     {
@@ -126,6 +303,30 @@
       "pitch": -20,
       "inner": 10,
       "outer": 18
+    },
+    {
+      "type": "point",
+      "location": { "sector": "store", "point": [9, -5, 2.4] },
+      "lumens": 1500,
+      "range": 5.5,
+      "shadows": false
+    },
+    {
+      "type": "point",
+      "location": { "sector": "den", "point": [5, -6, 2.2] },
+      "lumens": 3000,
+      "range": 6,
+      "temperature": 3500
+    },
+    {
+      "type": "spot",
+      "location": { "sector": "chain-1", "point": [2, -0.4, 2.6] },
+      "lumens": 12000,
+      "range": 14,
+      "yaw": -90,
+      "pitch": -12,
+      "inner": 8,
+      "outer": 25
     }
   ],
   "start": { "sector": "hall", "point": [2, 3, 0], "yaw": 0 }
