@@ -39,6 +39,7 @@ struct SectorVertex {
 };
 
 /// A material shining at a surface's own nits, in place of its emission's.
+// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init): it has no default, as its ID has none
 struct MaterialAtNits {
     MaterialId material;
     float nits = 0.0F;

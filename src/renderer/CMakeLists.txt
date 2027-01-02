@@ -57,6 +57,8 @@ wulfhilde_add_module(renderer
         shadow_atlas.hpp
         shadow_maps.cpp
         shadow_maps.hpp
+        surface_culling.cpp
+        surface_culling.hpp
         vma.cpp
         vulkan.cpp
         vulkan.hpp
@@ -92,7 +94,6 @@ wulfhilde_add_shaders(wulfhilde_renderer
     SOURCES
         shaders/casters.slang
         shaders/clusters.slang
-        shaders/culling.slang
         shaders/fills.slang
         shaders/metering.slang
         shaders/openings.slang

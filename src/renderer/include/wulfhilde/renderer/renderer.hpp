@@ -35,16 +35,15 @@ class Presentation;
 /// Draws with the GPU, through Vulkan 1.3 or newer.
 ///
 /// It comes up only on a device that has every feature it needs: descriptor indexing,
-/// `multiDrawIndirect` and `drawIndirectCount`, `shaderClipDistance`, `scalarBlockLayout`,
-/// `samplerAnisotropy`, a 32-bit float depth format with stencil, one without that samplers can
-/// compare and filter, and what Vulkan 1.3 guarantees.
+/// `shaderClipDistance`, `scalarBlockLayout`, `samplerAnisotropy`, a 32-bit float depth format with
+/// stencil, one without that samplers can compare and filter, and what Vulkan 1.3 guarantees.
 /// It takes up Vulkan 1.4 where the device has it, and never needs it. Like every module, it is
 /// used from one thread. It draws frames into a window, or images into memory, or both.
 ///
 /// It draws only what a camera can see of a map. Walking from the camera's sector through each
 /// opening it sees into the sector beyond, it finds the part of the image each sector may be seen
-/// in, which shrinks at each opening. The GPU then culls each of those sectors' surfaces that lies
-/// wholly outside its sector's part of the image, and draws the rest in one multi-draw.
+/// in, which shrinks at each opening. It then leaves out each of those sectors' surfaces that lies
+/// wholly outside its sector's part of the image, and draws the rest, one draw for each.
 ///
 /// It shades with the map's point and spot lights in clustered forward shading. Each view's screen
 /// is cut into tiles, and its depth into slices that widen with distance, and a compute pass finds
