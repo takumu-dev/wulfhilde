@@ -35,7 +35,8 @@ public struct ViewLighting {
     public float2 focal;
     // The size of the frame, in pixels.
     public float2 extent;
-    // The view's lights among the frame's, by the indices of their light views among the map's.
+    // The view's lights among the frame's, each as `light_view_of` and `place_of` read it. Those of
+    // one light at one place come one after another.
     public uint first_light;
     public uint light_count;
     // The view's clusters among the frame's.
@@ -57,6 +58,17 @@ public static const uint cluster_words = lights_per_view / 32;
 // anything in a map, the last slice reaching on without end.
 static const float slices_near = 0.05;
 static const float slices_far = 16384.0;
+
+// The light view that an entry of a view's list of lights names, by its index among the map's.
+public uint light_view_of(uint listed) {
+    return listed & 0xFFFFFF;
+}
+
+// Which of the places that the view's lights are at an entry's is: the same for the light views
+// that have one light at one place.
+public uint place_of(uint listed) {
+    return listed >> 24;
+}
 
 // The slice a distance ahead of the eye lies in.
 public uint slice_of(float depth) {

@@ -38,9 +38,9 @@ struct LightView {
     /// in.
     std::vector<Vector3> opening{};
 
-    /// How many places before it among the light's light views the one it is nested in lies, or 0
-    /// for the light view that the light itself is in.
-    std::size_t places_after_parent = 0;
+    /// How many places before it among the light's light views the one it is nested in lies:
+    /// nothing for the light view that the light itself is in.
+    std::optional<std::size_t> places_after_parent{};
 
     /// The sectors it reaches, in order of their IDs: the one it starts in, and each beyond the
     /// openings it floods through.

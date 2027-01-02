@@ -7,7 +7,7 @@ import lights;
 struct ClusteringConstants {
     ViewLighting* views;
     LightShading* lights;
-    // Each view's lights, by the indices of their light views among the map's.
+    // Each view's lights.
     uint* view_lights;
     // Each cluster's words of bits, view by view.
     uint* clusters;
@@ -44,7 +44,8 @@ void assign_lights(uint3 thread : SV_DispatchThreadID) {
         uint bits = 0;
         for (uint bit = 0; bit < 32 && (word * 32) + bit < view.light_count; ++bit) {
             let index = (word * 32) + bit;
-            let light = clustering.lights[clustering.view_lights[view.first_light + index]];
+            let listed = clustering.view_lights[view.first_light + index];
+            let light = clustering.lights[light_view_of(listed)];
             let clip = mul(view.view_projection, float4(light.position, 1.0));
             let centre = float3(clip.xy / view.focal, clip.w);
             let gap = centre - clamp(centre, lowest, highest);

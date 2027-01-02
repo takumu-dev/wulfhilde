@@ -156,7 +156,9 @@ bool reaches(ViewLighting lighting, uint light_view, uint sector) {
 // The luminance a surface reflects toward the eye of the light of the point and spot lights that
 // reach it, in nits in each channel: those its cluster holds whose light views hold its sector, and
 // which lie in front of the surface itself, whatever its normal texture says, each as far as its
-// shadow map lets its light through.
+// shadow map lets its light through. A light that reaches the surface from one place in more than
+// one light view, through one door and another, falls on it once: as it does where most of it comes
+// through.
 float3 reflected_lights(Placed placed, Response response, float3 surface_normal, float3 normal,
                         float3 toward_eye) {
     let lighting = *scene.lighting;
@@ -169,10 +171,13 @@ float3 reflected_lights(Placed placed, Response response, float3 surface_normal,
     let atlas = DescriptorHandle<Texture2DArray<float>>(scene.shadow_atlas);
     let compare = DescriptorHandle<SamplerComparisonState>(scene.shadow_sampler);
     var reflected = float3(0.0);
+    var place = 0u;
+    var most_from_place = float3(0.0);
     for (uint word = 0; word * 32 < lighting.light_count; ++word) {
         var bits = scene.clusters[first_word + word];
         while (bits != 0) {
-            let index = scene.view_lights[lighting.first_light + (word * 32) + firstbitlow(bits)];
+            let listed = scene.view_lights[lighting.first_light + (word * 32) + firstbitlow(bits)];
+            let index = light_view_of(listed);
             bits &= bits - 1;
             if (!reaches(lighting, index, placed.sector)
                 || !falls_on(scene.lights[index], placed.covered)) {
@@ -184,12 +189,18 @@ float3 reflected_lights(Placed placed, Response response, float3 surface_normal,
                 let past_shadows = light_past_shadows(
                     scene.shadow_maps[index], scene.shadow_projections + (index * shadow_faces),
                     atlas, compare, scene.lights[index].position, placed.covered, surface_normal);
-                reflected += brdf(response, normal, toward_eye, toward_light) * illuminance
-                             * (past_shadows * saturate(dot(normal, toward_light)));
+                let from_light = brdf(response, normal, toward_eye, toward_light) * illuminance
+                                 * (past_shadows * saturate(dot(normal, toward_light)));
+                if (place_of(listed) != place) {
+                    reflected += most_from_place;
+                    most_from_place = float3(0.0);
+                    place = place_of(listed);
+                }
+                most_from_place = max(most_from_place, from_light);
             }
         }
     }
-    return reflected;
+    return reflected + most_from_place;
 }
 
 // The luminance leaving the surface or the sky toward the eye, in nits in each channel.

@@ -558,12 +558,25 @@ LightShading light_shading(const Light& light, const LightView& view) {
     return shading;
 }
 
+// Whether one of a light's light views has it where another does, shining the same way.
+bool at_same_place(const LightShading& a, const LightShading& b) {
+    // Portals may lie a few millimetres off one another, so a light that comes back through them
+    // may too. Shading takes a surface nearer a light than a centimetre as a centimetre from it, so
+    // lights closer together than that are as good as one.
+    constexpr float nearest = 0.01F;
+    constexpr float least_turn = 1e-3F;
+    return distance(a.position, b.position) < nearest &&
+           distance(a.direction, b.direction) < least_turn;
+}
+
 // What the shaders read of a map's lights, and what the CPU keeps to choose each view's lights.
 struct MapLighting {
     // The light views of every light, in the order of the lights.
     std::vector<LightView> light_views;
     // Each light view's light, as the sectors it holds see it.
     std::vector<LightShading> lights;
+    // The first light view that has each one's light at the same place, which may be itself.
+    std::vector<std::uint32_t> places;
     // Each light view's bit for each sector it holds, light view by light view, in as many words of
     // 32 as the sectors take, for at least one: shaders may read ahead of the lights a cluster
     // holds, on some devices, so every buffer they index by light view holds one.
@@ -585,14 +598,26 @@ MapLighting light_map(const Map& map, std::size_t nested_limit) {
     MapLighting lighting{
         .light_views = {},
         .lights = {},
+        .places = {},
         .light_sectors =
             std::vector<std::uint32_t>(std::max<std::size_t>(light_views.size(), 1) * sector_words),
         .sector_words = narrow<std::uint32_t>(sector_words),
         .sector_lights = std::vector<std::vector<std::uint32_t>>(map.sectors().size()),
     };
     lighting.lights.reserve(light_views.size());
+    lighting.places.reserve(light_views.size());
     for (std::uint32_t index = 0; const auto& light_view : light_views) {
-        lighting.lights.push_back(light_shading(map.light(light_view.light), light_view));
+        const auto shading = light_shading(map.light(light_view.light), light_view);
+        auto place = index;
+        for (const auto& [earlier, light, its_place] :
+             std::views::zip(light_views, lighting.lights, lighting.places)) {
+            if (earlier.light == light_view.light && at_same_place(light, shading)) {
+                place = its_place;
+                break;
+            }
+        }
+        lighting.lights.push_back(shading);
+        lighting.places.push_back(place);
         for (const auto sector : light_view.sectors) {
             lighting.light_sectors.at((index * sector_words) + (sector.index() / 32)) |=
                 1U << (sector.index() % 32);
@@ -679,12 +704,19 @@ Location eye_at_start(const Map& map) {
     return map.trace(map.start().location, {.z = eye_height}).end;
 }
 
-// Writes what clustering and shading read of each of a frame's views and the lights it may see.
-// Each light view's bits for sectors take a number of words.
+// Writes what clustering and shading read of each of a frame's views and the lights it may see,
+// given the place of each light view's light. Each light view's bits for sectors take a number of
+// words.
 void write_view_lighting(const PortalTraversal& traversal,
-                         std::span<const std::vector<std::uint32_t>> lights_of_view, Extent extent,
+                         std::span<const std::vector<std::uint32_t>> lights_of_view,
+                         std::span<const std::uint32_t> places, Extent extent,
                          std::uint32_t sector_words, const Buffer& view_buffer,
                          const Buffer& light_buffer) {
+    // A view's list names each light view in its lower bits, and which of the view's places its
+    // light is at in the 8 above them, as many as its lights may take.
+    constexpr std::uint32_t light_view_bits = 24;
+    static_assert(lights_per_view <= 1U << (32U - light_view_bits));
+    const auto place_of = [&](std::uint32_t light) { return places.subspan(light, 1).front(); };
     std::vector<ViewLighting> views;
     views.reserve(traversal.views.size());
     std::vector<std::uint32_t> view_lights;
@@ -703,7 +735,17 @@ void write_view_lighting(const PortalTraversal& traversal,
             .first_cluster = narrow<std::uint32_t>(index * clusters_per_view),
             .sector_words = sector_words,
         });
-        view_lights.insert(view_lights.end(), taken.begin(), taken.end());
+        auto by_place = taken;
+        std::ranges::sort(by_place, {},
+                          [&](std::uint32_t light) { return std::pair(place_of(light), light); });
+        std::optional<std::uint32_t> before;
+        for (std::uint32_t place = 0; const auto light : by_place) {
+            if (before && *before != place_of(light)) {
+                ++place;
+            }
+            before = place_of(light);
+            view_lights.push_back(light | (place << light_view_bits));
+        }
     }
     WULFHILDE_DEBUG_ASSERT(std::span(views).size_bytes() <= view_buffer.memory().size() &&
                                std::span(view_lights).size_bytes() <= light_buffer.memory().size(),
@@ -823,6 +865,7 @@ struct Drawing::Geometry {
     Buffer light_sectors;
     std::uint32_t sector_words = 0;
     std::vector<LightShading> light_shadings;
+    std::vector<std::uint32_t> light_places;
     std::vector<std::vector<std::uint32_t>> sector_lights;
     // What clustering and shading read of a frame's views and the lights each may see, which the
     // CPU writes, and the bits of each view's clusters, which clustering writes, as many as a frame
@@ -1270,8 +1313,8 @@ std::expected<void, DeviceError> Drawing::set_map(Device& device, const Map& map
         std::move(*fill_shading), std::move(*views), std::move(*sectors_in_view), std::move(*draws),
         std::move(*draw_counts), std::move(*textures), std::move(*light_buffer),
         std::move(*light_sector_buffer), lighting.sector_words, std::move(lighting.lights),
-        std::move(lighting.sector_lights), std::move(*view_lighting), std::move(*view_lights),
-        std::move(*clusters));
+        std::move(lighting.places), std::move(lighting.sector_lights), std::move(*view_lighting),
+        std::move(*view_lights), std::move(*clusters));
     metering_->exposure = map.exposure();
     metering_->last_frame.reset();
     return render_first_shadow_maps(device);
@@ -1349,8 +1392,8 @@ void Drawing::record_passes(const Device& device, VkCommandBuffer commands, cons
     write_fill_shading(traversal, *geometry_->map, geometry_->fill_shading);
     const auto views = write_culling(traversal, geometry_->sector_surfaces, geometry_->views,
                                      geometry_->sectors_in_view);
-    write_view_lighting(traversal, work.lights_of_view, targets_->extent, geometry_->sector_words,
-                        geometry_->view_lighting, geometry_->view_lights);
+    write_view_lighting(traversal, work.lights_of_view, geometry_->light_places, targets_->extent,
+                        geometry_->sector_words, geometry_->view_lighting, geometry_->view_lights);
     const ClusteringConstants clustering_constants{
         .views = geometry_->view_lighting.address(),
         .lights = geometry_->lights.address(),

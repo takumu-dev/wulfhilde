@@ -63,7 +63,7 @@ constexpr float near_plane = 0.0001F;
 
 // The depth that holds shadow until an opening is drawn: nearer a light than anything it lights. It
 // falls short of 1, as near as depth goes, because an Intel GPU hung in Mesa 26.2.7 when a shadow
-// map of one face was cleared to that.
+// map of one face was cleared to that. Why it hung isn't known.
 constexpr float shadowed_depth = 0.999F;
 
 // How many texels inside each edge of a face its share of what the light sees ends, so that the
@@ -114,9 +114,11 @@ float share_within_border(std::size_t side) {
     return (texels - (2.0F * face_border)) / texels;
 }
 
-// The corners of a convex polygon, each at a distance of 1 from a point, seen from there wider on
-// every side by a small angle, in radians.
-std::vector<Vector3> widened(std::span<const Vector3> polygon, const Vector3& from, float angle) {
+// The corners of a convex polygon, each at a distance of about 1 from a point, seen from there
+// wider on every side by a small angle, in radians. The polygon lies in a plane that faces away
+// from the point.
+std::vector<Vector3> widened(std::span<const Vector3> polygon, const Plane& plane,
+                             const Vector3& from, float angle) {
     // Corners that lie as good as on one another have no edge between them to widen by.
     constexpr float least_edge = 1e-4F;
     std::vector<Vector3> toward;
@@ -145,7 +147,12 @@ std::vector<Vector3> widened(std::span<const Vector3> polygon, const Vector3& fr
         // As far as takes the corner past both its edges, but no farther than four times the angle
         // where they meet in a sharp point.
         const auto past_both = (before + after) / std::max(1.0F + dot(before, after), 0.125F);
-        wide.push_back(from + toward.at(corner) + (past_both * angle));
+        auto direction = toward.at(corner) + (past_both * angle);
+        // Seen from close by, a corner lies nearly along the plane, and is kept from turning back
+        // past it, to where the polygon would be seen from behind.
+        const auto least_onward = dot(plane.normal, toward.at(corner)) / 2.0F;
+        direction += plane.normal * std::max(least_onward - dot(plane.normal, direction), 0.0F);
+        wide.push_back(from + direction);
     }
     return wide;
 }
@@ -401,9 +408,9 @@ std::vector<ShadowMaps::Casters> ShadowMaps::casters_in(std::span<const LightVie
     std::vector<Casters> casters{casters_of(view, index, everything_beyond)};
     // Light reaches the opening past what stands in the light views before it, as far as the portal
     // that it leaves each of them by.
-    for (auto at = index; view_at(at).places_after_parent > 0;) {
+    for (auto at = index; view_at(at).places_after_parent;) {
         const auto& left_for = view_at(at);
-        at -= left_for.places_after_parent;
+        at -= left_for.places_after_parent.value_or(0);
         const auto& parent = view_at(at);
         const auto back = parent.from_light * inverse(left_for.from_light);
         const auto entry = transform(back, left_for.clip.value_or(everything_beyond));
@@ -455,9 +462,9 @@ std::expected<void, DeviceError> ShadowMaps::set_map(Device& device, const Map& 
         }
         projections.at(index) = faces;
         shadowed.casters = casters_in(light_views, index, casting, faces, projections);
-        if (view.clip) {
+        if (const auto portal = view.clip) {
             const auto triangles =
-                fan_of(widened(view.opening, point, opening_border * shadowed.texel));
+                fan_of(widened(view.opening, *portal, point, opening_border * shadowed.texel));
             shadowed.opening = Range{.first = openings.size(), .count = triangles.size()};
             openings.append_range(triangles);
         }

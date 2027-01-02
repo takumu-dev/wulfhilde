@@ -73,39 +73,58 @@ std::optional<PortalTransformDescription> transform_to(Beyond beyond) {
     };
 }
 
-// A chamber from (0, 0) to (4, 4), with a door from y = 1 to 3 in its east wall into a hall, which
-// runs from (4, -4) to (12, 8) where it is joined on.
-wulfhilde::MapDescription chamber_and_hall(Beyond beyond) {
+// Where each of some doors in a wall is, from its south side to its north, from south to north.
+using Doors = std::vector<std::pair<float, float>>;
+
+// A chamber from (0, 0) to (4, 4), with doors in its east wall, one from y = 1 to 3 unless others
+// are given, into a hall, which runs from (4, -4) to (12, 8) where it is joined on.
+wulfhilde::MapDescription chamber_and_hall(Beyond beyond, const Doors& doors = {{1.0F, 3.0F}}) {
+    std::vector<WallSpec> chamber{
+        {.start = {.x = 0.0F, .y = 0.0F}},
+        {.start = {.x = 4.0F, .y = 0.0F}},
+    };
+    std::vector<WallSpec> hall{
+        {.start = {.x = 4.0F, .y = -4.0F}},
+        {.start = {.x = 12.0F, .y = -4.0F}},
+        {.start = {.x = 12.0F, .y = 8.0F}},
+        {.start = {.x = 4.0F, .y = 8.0F}},
+    };
+    // A wall between two doors, or between one and a corner, starts where the door before it ends,
+    // unless the next door starts there.
+    const auto adjoin = [](std::pair<float, float> south, std::pair<float, float> north) {
+        return south.second == north.first;
+    };
+    std::vector<std::string> ids;
+    for (std::size_t index = 0; index < doors.size(); ++index) {
+        ids.push_back(std::format("chamber-door{}", index));
+        ids.push_back(std::format("hall-door{}", index));
+    }
+    std::vector<wulfhilde::PortalDescription> portals;
+    for (std::size_t index = 0; index < doors.size(); ++index) {
+        const auto door = doors.at(index);
+        const auto& id = ids.at(2 * index);
+        chamber.push_back({.start = {.x = 4.0F, .y = door.first}, .id = id});
+        if (index + 1 == doors.size() || !adjoin(door, doors.at(index + 1))) {
+            chamber.push_back({.start = {.x = 4.0F, .y = door.second}});
+        }
+        portals.push_back({
+            .a = {.id = id},
+            .b = {.id = ids.at((2 * index) + 1)},
+            .transform = transform_to(beyond),
+        });
+    }
+    for (std::size_t index = doors.size(); index-- > 0;) {
+        const auto door = doors.at(index);
+        hall.push_back({.start = {.x = 4.0F, .y = door.second}, .id = ids.at((2 * index) + 1)});
+        if (index == 0 || !adjoin(doors.at(index - 1), door)) {
+            hall.push_back({.start = {.x = 4.0F, .y = door.first}});
+        }
+    }
+    chamber.push_back({.start = {.x = 4.0F, .y = 4.0F}});
+    chamber.push_back({.start = {.x = 0.0F, .y = 4.0F}});
     return {
-        .sectors =
-            {
-                sector("chamber",
-                       {
-                           {.start = {.x = 0.0F, .y = 0.0F}},
-                           {.start = {.x = 4.0F, .y = 0.0F}},
-                           {.start = {.x = 4.0F, .y = 1.0F}, .id = "chamber-door"},
-                           {.start = {.x = 4.0F, .y = 3.0F}},
-                           {.start = {.x = 4.0F, .y = 4.0F}},
-                           {.start = {.x = 0.0F, .y = 4.0F}},
-                       }),
-                sector("hall", placed(beyond,
-                                      {
-                                          {.start = {.x = 4.0F, .y = -4.0F}},
-                                          {.start = {.x = 12.0F, .y = -4.0F}},
-                                          {.start = {.x = 12.0F, .y = 8.0F}},
-                                          {.start = {.x = 4.0F, .y = 8.0F}},
-                                          {.start = {.x = 4.0F, .y = 3.0F}, .id = "hall-door"},
-                                          {.start = {.x = 4.0F, .y = 1.0F}},
-                                      })),
-            },
-        .portals =
-            {
-                {
-                    .a = {.id = "chamber-door"},
-                    .b = {.id = "hall-door"},
-                    .transform = transform_to(beyond),
-                },
-            },
+        .sectors = {sector("chamber", chamber), sector("hall", placed(beyond, hall))},
+        .portals = std::move(portals),
         .start = {.sector = "chamber", .point = {.x = 2.0F, .y = 2.0F}},
     };
 }
@@ -271,6 +290,54 @@ TEST_CASE_METHOD(GpuTest,
 }
 
 TEST_CASE_METHOD(GpuTest,
+                 "doors side by side in one wall let as much light through transformed portals as "
+                 "through ordinary ones",
+                 "[renderer]") {
+    // A doorway in two halves that meet, and two doors with a wall between them.
+    const auto doors =
+        GENERATE(Doors{{1.0F, 2.0F}, {2.0F, 3.0F}}, Doors{{0.5F, 1.5F}, {2.5F, 3.5F}});
+    auto light = point_light("chamber", {.x = 1.0F, .y = 1.5F, .z = 1.5F}, 8'000.0F);
+    light.shadows = GENERATE(true, false);
+    const auto seen_in = [&](Beyond beyond) {
+        const auto map = make_map(with_lights(chamber_and_hall(beyond, doors), {light}));
+        return View(map, assets_of(map), "hall", placed(beyond, {.x = 7.0F, .y = 2.0F, .z = 2.5F}),
+                    placed(beyond, Angle{}), Angle::degrees(-90.0F));
+    };
+
+    CAPTURE(doors.front().second, light.shadows);
+    CHECK(seen_in(Beyond::moved).largest_difference(seen_in(Beyond::joined)) <= 2);
+}
+
+TEST_CASE_METHOD(GpuTest,
+                 "a light a few centimetres before a wide transformed portal shines through it",
+                 "[renderer]") {
+    const auto seen_in = [](Beyond beyond, float before) {
+        const auto map = make_map(with_lights(
+            halved_box(beyond),
+            {point_light("west", {.x = 2.0F - before, .y = 2.0F, .z = 1.5F}, 3'000.0F)}));
+        return View(map, assets_of(map), "east", placed(beyond, {.x = 3.0F, .y = 2.0F, .z = 2.5F}),
+                    placed(beyond, Angle{}), Angle::degrees(-90.0F));
+    };
+    const auto before = GENERATE(0.03F, 0.01F, 0.003F);
+
+    const auto joined = seen_in(Beyond::joined, before);
+    const auto moved = seen_in(Beyond::moved, before);
+
+    for (const Vector3 point : {
+             Vector3{.x = 2.5F, .y = 2.0F},
+             Vector3{.x = 3.0F, .y = 2.0F},
+             Vector3{.x = 3.5F, .y = 1.0F},
+             Vector3{.x = 3.0F, .y = 3.5F},
+         }) {
+        const auto as_joined = joined.at(point);
+        const auto as_moved = moved.at(placed(Beyond::moved, point));
+        CAPTURE(before, point.x, point.y, describe(as_joined), describe(as_moved));
+        CHECK(as_joined.at(1) > 16);
+        CHECK(matches(as_joined, as_moved));
+    }
+}
+
+TEST_CASE_METHOD(GpuTest,
                  "a pillar beyond a transformed portal casts the shadow of a virtual light",
                  "[renderer]") {
     auto description = chamber_and_hall(Beyond::moved);
@@ -358,7 +425,7 @@ TEST_CASE_METHOD(GpuTest,
     chamber.loops.push_back(sector("block",
                                    {
                                        {.start = {.x = 4.0F, .y = 0.5F}},
-                                       {.start = {.x = 4.0F, .y = 1.0F}, .id = "chamber-door"},
+                                       {.start = {.x = 4.0F, .y = 1.0F}, .id = "chamber-door0"},
                                        {.start = {.x = 4.0F, .y = 3.0F}},
                                        {.start = {.x = 4.0F, .y = 3.5F}},
                                        {.start = {.x = 5.0F, .y = 3.5F}},
@@ -388,7 +455,7 @@ TEST_CASE_METHOD(GpuTest,
                                           {.start = {.x = 0.0F, .y = 8.0F}},
                                           {.start = {.x = 0.0F, .y = 4.0F}},
                                           {.start = {.x = 4.0F, .y = 4.0F}},
-                                          {.start = {.x = 4.0F, .y = 3.0F}, .id = "hall-door"},
+                                          {.start = {.x = 4.0F, .y = 3.0F}, .id = "hall-door0"},
                                           {.start = {.x = 4.0F, .y = 1.0F}},
                                       }));
     auto light = chamber_light();
@@ -424,7 +491,7 @@ TEST_CASE_METHOD(GpuTest,
                                    {.start = {.x = 3.5F, .y = 0.0F}},
                                    {.start = {.x = 3.5F, .y = 4.0F}},
                                    {.start = {.x = 4.0F, .y = 4.0F}},
-                                   {.start = {.x = 4.0F, .y = 3.0F}, .id = "hall-door"},
+                                   {.start = {.x = 4.0F, .y = 3.0F}, .id = "hall-door0"},
                                    {.start = {.x = 4.0F, .y = 1.0F}},
                                    {.start = {.x = 4.0F, .y = 0.0F}},
                                }))
@@ -569,12 +636,283 @@ TEST_CASE_METHOD(
 }
 
 TEST_CASE_METHOD(GpuTest,
+                 "no light comes through two transformed portals in line with it by a hair's "
+                 "breadth",
+                 "[renderer]") {
+    // Through the first door's north side, the light reaches y = 2.25 at the second, 0.2 mm within
+    // it, and y = 2.625 in the last cell's middle.
+    const Cells cells{.doors = {{0.5F, 1.5F}, {2.2498F, 3.5F}}};
+    const auto map = cells.map();
+
+    for (const auto y : {2.6F, 2.625F, 2.65F}) {
+        const auto floor = floor_at(map, Cells::name(2), Cells::middle(2, y));
+        CAPTURE(y, describe(floor));
+        CHECK(is_black(floor));
+    }
+}
+
+namespace {
+
+// The space a sector lies in: its own, some that another shares, or some far away, which
+// transformed portals lead to.
+enum class Space : std::uint8_t { its_own, shared, far_away };
+
+// A hall from (0, 0) to (16, 4) with slabs in its floor, inner sectors as high as it is, in a row
+// along its middle from x = 3, each 1 m long and 2 m wide and 1 m from the next. A shed stands
+// outside its west wall, or through it where the hall shares its space.
+wulfhilde::MapDescription hall_with_slabs(std::size_t count, Space space) {
+    wulfhilde::MapDescription description{
+        .sectors =
+            {
+                sector("hall",
+                       {
+                           {.start = {.x = 0.0F, .y = 0.0F}},
+                           {.start = {.x = 16.0F, .y = 0.0F}},
+                           {.start = {.x = 16.0F, .y = 4.0F}},
+                           {.start = {.x = 0.0F, .y = 4.0F}},
+                       }),
+            },
+        .start = {.sector = "hall", .point = {.x = 1.0F, .y = 1.0F}},
+    };
+    for (std::size_t index = 0; index < count; ++index) {
+        const Vector2 from{.x = 3.0F + (2.0F * static_cast<float>(index)), .y = 1.0F};
+        const Vector2 to{.x = from.x + 1.0F, .y = 3.0F};
+        // The loop round the slab runs the other way from its own, west side first.
+        auto hole = block_loop(from, to);
+        auto slab = sector(std::format("slab{}", index), {
+                                                             {.start = from},
+                                                             {.start = {.x = to.x, .y = from.y}},
+                                                             {.start = to},
+                                                             {.start = {.x = from.x, .y = to.y}},
+                                                         });
+        auto& sides = slab.loops.front();
+        for (std::size_t side = 0; side < sides.size(); ++side) {
+            const auto hall_id = std::format("hall{}-{}", index, side);
+            const auto slab_id = std::format("slab{}-{}", index, side);
+            hole.at(side).id = hall_id;
+            sides.at(sides.size() - 1 - side).id = slab_id;
+            description.portals.push_back({.a = {.id = hall_id}, .b = {.id = slab_id}});
+        }
+        description.sectors.front().loops.push_back(std::move(hole));
+        description.sectors.push_back(std::move(slab));
+    }
+    const auto east = space == Space::shared ? 0.2F : -0.2F;
+    description.sectors.push_back(sector("shed", {
+                                                     {.start = {.x = -3.0F, .y = 3.5F}},
+                                                     {.start = {.x = east, .y = 3.5F}},
+                                                     {.start = {.x = east, .y = 3.9F}},
+                                                     {.start = {.x = -3.0F, .y = 3.9F}},
+                                                 }));
+    return description;
+}
+
+// A yard from (0, 0) to (20, 12) round a hut from (8, 4) to (12, 8), with doors into the hall
+// inside: from y = 5 to 7 in its west face and its east, across from each other, and from x = 9 to
+// 11 in its south. The hall is as large as the hut, or 2 m longer to the north where it shares the
+// yard's space. Far away, it lies 100 m to the east.
+wulfhilde::MapDescription yard_and_hut(Space space) {
+    auto yard = sector("yard", {
+                                   {.start = {.x = 0.0F, .y = 0.0F}},
+                                   {.start = {.x = 20.0F, .y = 0.0F}},
+                                   {.start = {.x = 20.0F, .y = 12.0F}},
+                                   {.start = {.x = 0.0F, .y = 12.0F}},
+                               });
+    yard.loops.push_back(sector("hut",
+                                {
+                                    {.start = {.x = 8.0F, .y = 4.0F}},
+                                    {.start = {.x = 8.0F, .y = 5.0F}, .id = "yard-west"},
+                                    {.start = {.x = 8.0F, .y = 7.0F}},
+                                    {.start = {.x = 8.0F, .y = 8.0F}},
+                                    {.start = {.x = 12.0F, .y = 8.0F}},
+                                    {.start = {.x = 12.0F, .y = 7.0F}, .id = "yard-east"},
+                                    {.start = {.x = 12.0F, .y = 5.0F}},
+                                    {.start = {.x = 12.0F, .y = 4.0F}},
+                                    {.start = {.x = 11.0F, .y = 4.0F}, .id = "yard-south"},
+                                    {.start = {.x = 9.0F, .y = 4.0F}},
+                                })
+                             .loops.front());
+    const auto east = space == Space::far_away ? 100.0F : 0.0F;
+    const auto north = space == Space::shared ? 10.0F : 8.0F;
+    wulfhilde::MapDescription description{
+        .sectors =
+            {
+                std::move(yard),
+                sector("hall",
+                       {
+                           {.start = {.x = east + 8.0F, .y = 4.0F}},
+                           {.start = {.x = east + 9.0F, .y = 4.0F}, .id = "hall-south"},
+                           {.start = {.x = east + 11.0F, .y = 4.0F}},
+                           {.start = {.x = east + 12.0F, .y = 4.0F}},
+                           {.start = {.x = east + 12.0F, .y = 5.0F}, .id = "hall-east"},
+                           {.start = {.x = east + 12.0F, .y = 7.0F}},
+                           {.start = {.x = east + 12.0F, .y = north}},
+                           {.start = {.x = east + 8.0F, .y = north}},
+                           {.start = {.x = east + 8.0F, .y = 7.0F}, .id = "hall-west"},
+                           {.start = {.x = east + 8.0F, .y = 5.0F}},
+                       }),
+            },
+        .portals =
+            {
+                {.a = {.id = "yard-west"}, .b = {.id = "hall-west"}},
+                {.a = {.id = "yard-east"}, .b = {.id = "hall-east"}},
+                {.a = {.id = "yard-south"}, .b = {.id = "hall-south"}},
+            },
+        .start = {.sector = "yard", .point = {.x = 2.0F, .y = 2.0F}},
+    };
+    if (space == Space::far_away) {
+        for (auto& portal : description.portals) {
+            portal.transform = PortalTransformDescription{.translation = {.x = east}};
+        }
+    }
+    return description;
+}
+
+// A yard from (0, 0) to (20, 12) with a hut in it, whose door, from y = 5 to 7 in its west face,
+// leads into a hall that runs on past the hut and out of the yard, sharing its space, to a garden
+// east of the yard. A gate in the yard's south side leads to the garden too, if there is one.
+wulfhilde::MapDescription yard_and_garden(bool has_gate) {
+    auto yard = sector("yard", {
+                                   {.start = {.x = 0.0F, .y = 0.0F}},
+                                   {.start = {.x = 14.0F, .y = 0.0F}, .id = "yard-gate"},
+                                   {.start = {.x = 16.0F, .y = 0.0F}},
+                                   {.start = {.x = 20.0F, .y = 0.0F}},
+                                   {.start = {.x = 20.0F, .y = 12.0F}},
+                                   {.start = {.x = 0.0F, .y = 12.0F}},
+                               });
+    yard.loops.push_back(sector("hut",
+                                {
+                                    {.start = {.x = 8.0F, .y = 4.0F}},
+                                    {.start = {.x = 8.0F, .y = 5.0F}, .id = "yard-door"},
+                                    {.start = {.x = 8.0F, .y = 7.0F}},
+                                    {.start = {.x = 8.0F, .y = 8.0F}},
+                                    {.start = {.x = 12.0F, .y = 8.0F}},
+                                    {.start = {.x = 12.0F, .y = 4.0F}},
+                                })
+                             .loops.front());
+    wulfhilde::MapDescription description{
+        .sectors =
+            {
+                std::move(yard),
+                sector("hall",
+                       {
+                           {.start = {.x = 8.0F, .y = 4.0F}},
+                           {.start = {.x = 24.0F, .y = 4.0F}},
+                           {.start = {.x = 24.0F, .y = 5.0F}, .id = "hall-garden"},
+                           {.start = {.x = 24.0F, .y = 7.0F}},
+                           {.start = {.x = 24.0F, .y = 8.0F}},
+                           {.start = {.x = 8.0F, .y = 8.0F}},
+                           {.start = {.x = 8.0F, .y = 7.0F}, .id = "hall-door"},
+                           {.start = {.x = 8.0F, .y = 5.0F}},
+                       }),
+                sector("garden",
+                       {
+                           {.start = {.x = 10.0F, .y = -4.0F}},
+                           {.start = {.x = 30.0F, .y = -4.0F}},
+                           {.start = {.x = 30.0F, .y = 12.0F}},
+                           {.start = {.x = 24.0F, .y = 12.0F}},
+                           {.start = {.x = 24.0F, .y = 7.0F}, .id = "garden-hall"},
+                           {.start = {.x = 24.0F, .y = 5.0F}},
+                           {.start = {.x = 24.0F, .y = 0.0F}},
+                           {.start = {.x = 16.0F, .y = 0.0F}, .id = "garden-gate"},
+                           {.start = {.x = 14.0F, .y = 0.0F}},
+                           {.start = {.x = 10.0F, .y = 0.0F}},
+                       }),
+            },
+        .portals =
+            {
+                {.a = {.id = "yard-door"}, .b = {.id = "hall-door"}},
+                {.a = {.id = "hall-garden"}, .b = {.id = "garden-hall"}},
+            },
+        .start = {.sector = "yard", .point = {.x = 2.0F, .y = 2.0F}},
+    };
+    if (has_gate) {
+        description.portals.push_back({.a = {.id = "yard-gate"}, .b = {.id = "garden-gate"}});
+    }
+    return description;
+}
+
+} // namespace
+
+TEST_CASE_METHOD(GpuTest,
+                 "a light falls once on the floor of a sector that it comes back into past inner "
+                 "sectors",
+                 "[renderer]") {
+    const auto count = GENERATE(as<std::size_t>{}, 1, 3);
+    auto light = point_light("hall", {.x = 1.0F, .y = 2.0F, .z = 1.5F}, 8'000.0F);
+    light.shadows = GENERATE(true, false);
+    const auto past_the_slabs = [&](Space space) {
+        const auto map = make_map(with_lights(hall_with_slabs(count, space), {light}));
+        return floor_at(map, "hall", {.x = 10.0F, .y = 2.0F});
+    };
+
+    const auto alone = past_the_slabs(Space::its_own);
+    const auto shared = past_the_slabs(Space::shared);
+
+    CAPTURE(count, light.shadows, describe(alone), describe(shared));
+    CHECK(alone.at(1) > 0);
+    CHECK(matches(alone, shared));
+}
+
+TEST_CASE_METHOD(GpuTest,
+                 "a light falls once on what it reaches through more than one door of a hut, "
+                 "whatever space lies inside",
+                 "[renderer]") {
+    auto light = point_light("yard", {.x = 5.0F, .y = 6.0F, .z = 1.5F}, 20'000.0F);
+    light.shadows = GENERATE(true, false);
+    const auto space = GENERATE(Space::shared, Space::far_away);
+
+    // In at the west door and out at the east.
+    const auto past_the_hut = [&](Space inside) {
+        const auto map = make_map(with_lights(yard_and_hut(inside), {light}));
+        return floor_at(map, "yard", {.x = 14.0F, .y = 6.0F});
+    };
+    const auto past_its_own = past_the_hut(Space::its_own);
+    const auto past = past_the_hut(space);
+    CAPTURE(light.shadows, describe(past_its_own), describe(past));
+    CHECK(past_its_own.at(1) > 16);
+    CHECK(matches(past_its_own, past));
+
+    // In at the west door and the south, whose planes cross.
+    light.location.point = {.x = 6.0F, .y = 2.0F, .z = 1.5F};
+    const auto in_the_hut = [&](Space inside) {
+        const auto map = make_map(with_lights(yard_and_hut(inside), {light}));
+        const auto east = inside == Space::far_away ? 100.0F : 0.0F;
+        return floor_at(map, "hall", {.x = east + 11.0F, .y = 4.5F});
+    };
+    const auto in_its_own = in_the_hut(Space::its_own);
+    const auto in = in_the_hut(space);
+    CAPTURE(describe(in_its_own), describe(in));
+    CHECK(in_its_own.at(1) > 16);
+    CHECK(matches(in_its_own, in));
+}
+
+TEST_CASE_METHOD(GpuTest,
+                 "a light that reaches a sector through shared space lights it there though it "
+                 "reaches the sector another way too",
+                 "[renderer]") {
+    auto light = point_light("yard", {.x = 5.0F, .y = 6.0F, .z = 1.5F}, 200'000.0F);
+    light.range = 60.0F;
+    // Past the hall, in line with the light, the hut's door and the hall's.
+    const auto in_the_garden = [&](bool has_gate) {
+        const auto map = make_map(with_lights(yard_and_garden(has_gate), {light}));
+        return floor_at(map, "garden", {.x = 26.0F, .y = 6.0F});
+    };
+
+    const auto one_way = in_the_garden(false);
+    const auto two_ways = in_the_garden(true);
+
+    CAPTURE(describe(one_way), describe(two_ways));
+    CHECK(one_way.at(1) > 8);
+    CHECK(matches(one_way, two_ways));
+}
+
+TEST_CASE_METHOD(GpuTest,
                  "a light in a sector that shares space with another spills out of its door into "
                  "the other, and never lights the space they share there",
                  "[renderer]") {
     // The yard, from (0, 0) to (10, 8), has a notch in its north side from x = 4 to 6, down to
     // y = 4, where a hut stands. A door in the hut's south face, from x = 4.5 to 5.5, leads into
-    // the hall, a room from (2, 4) to (8, 7) wider than the hut, which shares the yard's space on
+    // the hall, a sector from (2, 4) to (8, 7) wider than the hut, which shares the yard's space on
     // either side of it. The light hangs in the hall inside the hut.
     const auto map = make_map(with_lights(
         {

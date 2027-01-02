@@ -62,8 +62,7 @@ struct ShadowShading {
 /// In that of a light view that starts at a portal, those are clipped at the portal's plane,
 /// everything outside the opening that the light comes through lies in shadow, and what casts in
 /// the light views it is nested in, as far as the portals that the light leaves them by, casts too.
-/// Nothing in a map moves, so a
-/// shadow map holds until its place in the atlas is taken.
+/// Nothing in a map moves, so a shadow map holds until its place in the atlas is taken.
 class ShadowMaps {
   public:
     /// Makes the atlas, the pipeline that draws into it and the sampler that compares with it.
