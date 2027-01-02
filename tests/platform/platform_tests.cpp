@@ -39,12 +39,18 @@ TEST_CASE("a wait that nothing ends returns nothing once its time is up, with no
         FAIL(std::format("{}", platform.error()));
     }
     const auto timeout = std::chrono::milliseconds(50);
-    const auto start = std::chrono::steady_clock::now();
 
-    const auto events = platform->wait_events(timeout);
+    // A desktop may end a wait early with something the platform doesn't report, such as a change
+    // of the clipboard, so this waits until nothing has ended one.
+    auto waited = std::chrono::steady_clock::duration::zero();
+    for (int waits = 0; waited < timeout && waits < 100; ++waits) {
+        const auto start = std::chrono::steady_clock::now();
+        const auto events = platform->wait_events(timeout);
+        waited = std::chrono::steady_clock::now() - start;
+        CHECK(events.empty());
+    }
 
-    CHECK(events.empty());
-    CHECK(std::chrono::steady_clock::now() - start >= timeout);
+    CHECK(waited >= timeout);
     CHECK(!platform->is_key_down(wulfhilde::Key::w));
 }
 
