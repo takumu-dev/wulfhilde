@@ -1,7 +1,7 @@
 # The Windows half of ci/local.sh, which runs it in a clone of the commit under test. Without a
 # preset, it sets the machine up and checks it; with one, it builds and tests that preset.
 #
-#   ci/windows/local.ps1 -Directory W:\wulfhilde -MsvcVersion 14.52 [-Preset msvc-debug]
+#   ci/windows/local.ps1 -Directory D:\wulfhilde -MsvcVersion 14.52 [-Preset msvc-debug]
 #
 # The directory holds vcpkg, its binary cache and lavapipe. Nothing is installed outside it, and
 # the registry stays as it is: lavapipe is chosen through the environment of this process alone.

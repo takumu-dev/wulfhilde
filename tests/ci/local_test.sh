@@ -96,7 +96,7 @@ case "$name $*" in
             esac
         done
         ;;
-    "wslpath"*) echo 'W:\ci' ;;
+    "wslpath"*) echo 'D:\ci' ;;
 esac
 EOS
 chmod +x "$work/bin/stand-in"

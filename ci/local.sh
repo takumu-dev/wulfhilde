@@ -12,7 +12,7 @@
 #
 #   WULFHILDE_CI_DIR           in WSL's own file system, ~/wulfhilde by default: vcpkg, its binary
 #                              cache, the clone under test, and logs/<commit>/<start of the run>/
-#   WULFHILDE_CI_WINDOWS_DIR   on a Windows drive, /mnt/w/wulfhilde by default: the same for
+#   WULFHILDE_CI_WINDOWS_DIR   on a Windows drive, /mnt/d/wulfhilde by default: the same for
 #                              Windows, and the tools it needs
 #
 # The MSVC presets' tests open windows, and choose their Vulkan driver through the environment,
@@ -27,7 +27,7 @@ linux_presets="lint tidy gcc-debug gcc-release clang-debug clang-release libcxx-
 windows_presets="msvc-debug msvc-release msvc-asan msvc-noexcept"
 
 dir=${WULFHILDE_CI_DIR:-$HOME/wulfhilde}
-windows_dir=${WULFHILDE_CI_WINDOWS_DIR:-/mnt/w/wulfhilde}
+windows_dir=${WULFHILDE_CI_WINDOWS_DIR:-/mnt/d/wulfhilde}
 
 # Whatever ends the script early, a command that fails included, is no verdict on the commit.
 outcome=2
