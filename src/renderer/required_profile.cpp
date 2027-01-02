@@ -19,21 +19,10 @@ struct Requirement {
 };
 
 // The required profile, beyond Vulkan 1.3 itself: descriptor indexing as Roadmap 2022 has it, so
-// that shaders reach every texture through one set; indirect draws with counts the GPU writes;
-// clip distances for confining views to portals; one memory layout for shaders and C++; and
-// anisotropic filtering. Vulkan 1.3 guarantees the rest, which are listed so that they are turned
-// on.
+// that shaders reach every texture through one set; clip distances for confining views to portals;
+// one memory layout for shaders and C++; and anisotropic filtering. Vulkan 1.3 guarantees the rest,
+// which are listed so that they are turned on.
 constexpr std::array requirements{
-    Requirement{
-        .name = "multiDrawIndirect",
-        .field = [](FeatureChain& chain) -> VkBool32& {
-            return chain.features.features.multiDrawIndirect;
-        },
-    },
-    Requirement{
-        .name = "drawIndirectCount",
-        .field = [](FeatureChain& chain) -> VkBool32& { return chain.vulkan12.drawIndirectCount; },
-    },
     Requirement{
         .name = "shaderClipDistance",
         .field = [](FeatureChain& chain) -> VkBool32& {

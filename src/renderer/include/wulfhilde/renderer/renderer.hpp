@@ -35,9 +35,8 @@ class Presentation;
 /// Draws with the GPU, through Vulkan 1.3 or newer.
 ///
 /// It comes up only on a device that has every feature it needs: descriptor indexing,
-/// `multiDrawIndirect` and `drawIndirectCount`, `shaderClipDistance`, `scalarBlockLayout`,
-/// `samplerAnisotropy`, a 32-bit float depth format with stencil, one without that samplers can
-/// compare and filter, and what Vulkan 1.3 guarantees.
+/// `shaderClipDistance`, `scalarBlockLayout`, `samplerAnisotropy`, a 32-bit float depth format with
+/// stencil, one without that samplers can compare and filter, and what Vulkan 1.3 guarantees.
 /// It takes up Vulkan 1.4 where the device has it, and never needs it. Like every module, it is
 /// used from one thread. It draws frames into a window, or images into memory, or both.
 ///
