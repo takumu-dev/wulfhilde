@@ -27,15 +27,15 @@ namespace wulfhilde::detail {
 
 class ShadowMaps;
 
-/// Draws a map on one device: culling, which keeps the surfaces of the sectors that a walk through
-/// the portals finds within what the camera sees, then those surfaces into a multisampled scene in
-/// linear light, each view's confined by the stencil to the opening it is seen through, and each
-/// opening past the view limits filled flat with the ambient light beyond it, textured and filtered
-/// anisotropically, shaded as glTF's metallic-roughness materials under their sectors' ambient
-/// light and the lights that reach them, past the shadows they cast, and glowing with their
-/// emission, with skies showing their backdrops, then metering, which moves the exposure toward
-/// what a histogram of the scene's light meters, then the AgX pass, which resolves the scene's
-/// samples into an sRGB image, or into a window's image to show. An image is drawn as a frame is.
+/// Draws a map on one device: the surfaces of the sectors that a walk through the portals finds,
+/// those within what the camera sees of each, into a multisampled scene in linear light, each
+/// view's confined by the stencil to the opening it is seen through, and each opening past the view
+/// limits filled flat with the ambient light beyond it, textured and filtered anisotropically,
+/// shaded as glTF's metallic-roughness materials under their sectors' ambient light and the lights
+/// that reach them, past the shadows they cast, and glowing with their emission, with skies showing
+/// their backdrops, then metering, which moves the exposure toward what a histogram of the scene's
+/// light meters, then the AgX pass, which resolves the scene's samples into an sRGB image, or into
+/// a window's image to show. An image is drawn as a frame is.
 class Drawing {
     struct Pipelines;
     struct Metering;
@@ -117,16 +117,17 @@ class Drawing {
     // since the last frame, which it notes.
     [[nodiscard]] float next_blend();
 
-    // Finds what the next frame draws of the map that is set as a camera sees it, and gives the
-    // lights it sees their places in the shadow maps' atlas.
+    // Finds what the next frame draws of the map that is set as a camera sees it, its views and the
+    // surfaces in sight in each, and gives the lights it sees their places in the shadow maps'
+    // atlas.
     [[nodiscard]] FrameWork ready_frame(const Camera& camera, Extent extent);
 
-    // Records a frame's work: culling, which writes the draws of the surfaces each view sees, then
-    // finding which lights reach each view's clusters, then the shadow maps to be rendered, then
-    // the scene's pass, a multi-draw for each view within its opening, then metering, unless the
-    // exposure is pinned, moving the exposure toward what it meters, then the AgX pass with a
-    // pipeline into an output image's view, which is in the colour attachment layout and stays so.
-    // With timestamps, it writes one before the passes and one after each.
+    // Records a frame's work: finding which lights reach each view's clusters, then the shadow maps
+    // to be rendered, then the scene's pass, a draw for each surface in sight in each view, within
+    // the view's opening, then metering, unless the exposure is pinned, moving the exposure toward
+    // what it meters, then the AgX pass with a pipeline into an output image's view, which is in
+    // the colour attachment layout and stays so. With timestamps, it writes one before the passes
+    // and one after each.
     void record_passes(const Device& device, VkCommandBuffer commands, const FrameWork& work,
                        VkPipeline resolve, VkImageView output,
                        VkQueryPool timestamps = VK_NULL_HANDLE) const;

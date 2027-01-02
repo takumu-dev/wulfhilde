@@ -20,10 +20,10 @@ inline constexpr VkBufferUsageFlags shader_buffer_usage = VK_BUFFER_USAGE_STORAG
 /// Makes a buffer for shaders to read and write that holds a number of values of a type, and at
 /// least one.
 template <typename T>
-[[nodiscard]] std::expected<Buffer, DeviceError>
-buffer_of(const Device& device, std::size_t count, VkBufferUsageFlags usage = shader_buffer_usage) {
+[[nodiscard]] std::expected<Buffer, DeviceError> buffer_of(const Device& device,
+                                                           std::size_t count) {
     return Buffer::create(device.allocator(), device.get(),
-                          std::max<std::size_t>(count, 1) * sizeof(T), usage);
+                          std::max<std::size_t>(count, 1) * sizeof(T), shader_buffer_usage);
 }
 
 /// Makes a buffer for shaders that holds some values.
