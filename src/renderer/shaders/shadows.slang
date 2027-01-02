@@ -3,7 +3,7 @@
 #language slang 2026
 module shadows;
 
-// Where a light's shadow map lies in the atlas.
+// Where a light view's shadow map lies in the atlas.
 public struct ShadowMap {
     // The corner of its tile nearest the atlas's origin, and the tile's size, in texture
     // coordinates.

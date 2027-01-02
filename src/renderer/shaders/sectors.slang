@@ -69,10 +69,10 @@ struct SceneConstants {
     LightShading* lights;
     uint* view_lights;
     uint* clusters;
-    // Each light's bit for each sector its light view holds, in words of 32, light by light.
+    // Each light view's bit for each sector it holds, in words of 32, light view by light view.
     uint* light_sectors;
-    // Where each light's shadow map lies, and how each of its faces projects, `shadow_faces` for
-    // each light, light by light.
+    // Where each light view's shadow map lies, and how each of its faces projects, `shadow_faces`
+    // for each, light view by light view.
     ShadowMap* shadow_maps;
     float4x4* shadow_projections;
     // The atlas that holds the shadow maps, by its index among the bindless set's sampled images,
@@ -92,8 +92,8 @@ struct Placed {
     // Where the fragment is, in the sector's coordinates.
     float3 point : POINT;
     // The same, but never off the surface, as the point may be where the surface covers a pixel in
-    // part and not its centre. Shadows are looked up here, since past the surface's edge the point
-    // may lie behind another.
+    // part and not its centre. Shadows are looked up here, and the plane a light falls beyond, since
+    // past the surface's edge the point may lie behind either.
     centroid float3 covered : COVERED;
     float2 texture_coordinates : TEXCOORD;
     float3 normal : NORMAL;
@@ -147,16 +147,18 @@ float value_of(ValueShading value, SamplerState texture_sampler, float2 coordina
     return value.factor * texel_of(value.texture, texture_sampler, coordinates)[value.channel];
 }
 
-// Whether a light's light view holds a sector.
-bool reaches(ViewLighting lighting, uint light, uint sector) {
-    let word = scene.light_sectors[(light * lighting.sector_words) + (sector / 32)];
+// Whether a light view holds a sector.
+bool reaches(ViewLighting lighting, uint light_view, uint sector) {
+    let word = scene.light_sectors[(light_view * lighting.sector_words) + (sector / 32)];
     return ((word >> (sector % 32)) & 1) != 0;
 }
 
 // The luminance a surface reflects toward the eye of the light of the point and spot lights that
 // reach it, in nits in each channel: those its cluster holds whose light views hold its sector, and
 // which lie in front of the surface itself, whatever its normal texture says, each as far as its
-// shadow map lets its light through.
+// shadow map lets its light through. A light that reaches the surface from one place in more than
+// one light view, through one door and another, falls on it once: as it does where most of it comes
+// through.
 float3 reflected_lights(Placed placed, Response response, float3 surface_normal, float3 normal,
                         float3 toward_eye) {
     let lighting = *scene.lighting;
@@ -169,12 +171,16 @@ float3 reflected_lights(Placed placed, Response response, float3 surface_normal,
     let atlas = DescriptorHandle<Texture2DArray<float>>(scene.shadow_atlas);
     let compare = DescriptorHandle<SamplerComparisonState>(scene.shadow_sampler);
     var reflected = float3(0.0);
+    var place = 0u;
+    var most_from_place = float3(0.0);
     for (uint word = 0; word * 32 < lighting.light_count; ++word) {
         var bits = scene.clusters[first_word + word];
         while (bits != 0) {
-            let index = scene.view_lights[lighting.first_light + (word * 32) + firstbitlow(bits)];
+            let listed = scene.view_lights[lighting.first_light + (word * 32) + firstbitlow(bits)];
+            let index = light_view_of(listed);
             bits &= bits - 1;
-            if (!reaches(lighting, index, placed.sector)) {
+            if (!reaches(lighting, index, placed.sector)
+                || !falls_on(scene.lights[index], placed.covered)) {
                 continue;
             }
             var toward_light = float3(0.0);
@@ -183,12 +189,18 @@ float3 reflected_lights(Placed placed, Response response, float3 surface_normal,
                 let past_shadows = light_past_shadows(
                     scene.shadow_maps[index], scene.shadow_projections + (index * shadow_faces),
                     atlas, compare, scene.lights[index].position, placed.covered, surface_normal);
-                reflected += brdf(response, normal, toward_eye, toward_light) * illuminance
-                             * (past_shadows * saturate(dot(normal, toward_light)));
+                let from_light = brdf(response, normal, toward_eye, toward_light) * illuminance
+                                 * (past_shadows * saturate(dot(normal, toward_light)));
+                if (place_of(listed) != place) {
+                    reflected += most_from_place;
+                    most_from_place = float3(0.0);
+                    place = place_of(listed);
+                }
+                most_from_place = max(most_from_place, from_light);
             }
         }
     }
-    return reflected;
+    return reflected + most_from_place;
 }
 
 // The luminance leaving the surface or the sky toward the eye, in nits in each channel.

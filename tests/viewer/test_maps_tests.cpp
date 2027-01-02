@@ -217,7 +217,7 @@ TEST_CASE("the lights map has one lamp material at its own nits and at a surface
     REQUIRE(map.has_value());
     const auto& hall = map->sector(map->start().location.sector);
     CHECK(hall.id == "hall");
-    CHECK(map->portals().size() == 5);
+    CHECK(map->portals().size() == 11);
     CHECK(nits_of_walls_carrying(*map, hall, "materials/lamp") ==
           std::vector<std::optional<float>>{std::nullopt, 80.0F});
     CHECK(hall.ambient ==
@@ -236,7 +236,7 @@ TEST_CASE("the lights map has two point lights in its west wing, round a corner 
 
     REQUIRE(map.has_value());
     const auto lights = map->lights();
-    REQUIRE(lights.size() == 4);
+    REQUIRE(lights.size() == 6);
     const auto& warm = lights.front();
     const auto& cool = lights.subspan(1, 1).front();
     CHECK(map->sector(warm.location.sector).id == "lobby");
@@ -255,7 +255,7 @@ TEST_CASE("the lights map has a spot light with inner and outer cones", "[viewer
 
     REQUIRE(map.has_value());
     const auto lights = map->lights();
-    REQUIRE(lights.size() == 4);
+    REQUIRE(lights.size() == 6);
     const auto& spot = lights.subspan(2, 1).front();
     CHECK(map->sector(spot.location.sector).id == "gallery");
     const auto cone = spot.cone.value_or(wulfhilde::SpotCone{});
@@ -273,13 +273,35 @@ TEST_CASE("every light of the lights map casts shadows but the one in the store,
 
     REQUIRE(map.has_value());
     const auto lights = map->lights();
-    REQUIRE(lights.size() == 4);
-    CHECK(std::ranges::all_of(lights.first(3), &wulfhilde::Light::shadows));
-    const auto& leaking = lights.back();
+    REQUIRE(lights.size() == 6);
+    CHECK(std::ranges::count(lights, false, &wulfhilde::Light::shadows) == 1);
+    const auto& leaking = lights.subspan(3, 1).front();
     CHECK(!leaking.shadows);
     CHECK(map->sector(leaking.location.sector).id == "store");
     // The store meets the annex at y = 1.
     CHECK(leaking.location.point.y + leaking.range < 1.0F);
+}
+
+TEST_CASE("the lights map has a point light before a transformed portal, and a spot light before a "
+          "chain of three",
+          "[viewer]") {
+    const auto root = wulfhilde::ContentRoot::open(WULFHILDE_TEST_CONTENT);
+    REQUIRE(root.has_value());
+
+    const auto map = wulfhilde::load_map(*root, "lights");
+
+    REQUIRE(map.has_value());
+    const auto lights = map->lights();
+    REQUIRE(lights.size() == 6);
+    const auto& before_one = lights.subspan(4, 1).front();
+    CHECK(map->sector(before_one.location.sector).id == "den");
+    CHECK(!before_one.cone.has_value());
+    const auto& before_chain = lights.subspan(5, 1).front();
+    CHECK(map->sector(before_chain.location.sector).id == "chain-1");
+    CHECK(before_chain.cone.has_value());
+    CHECK(std::ranges::count_if(map->portals(), [](const wulfhilde::Portal& portal) {
+              return portal.transform.has_value();
+          }) == 4);
 }
 
 TEST_CASE("the lights map's west wing, the lobby and the gallery each opening onto the corridor, "
@@ -333,6 +355,11 @@ TEST_CASE(
     // The hall is lit as a room is, a tenth as bright as the yard outside.
     CHECK(sector_named(*map, "hall").ambient.lux == 1'000.0F);
     CHECK(sector_named(*map, "yard").ambient.lux == 10'000.0F);
+    // One light, in the hall, reaches past its door, over the yard that the hall overlaps.
+    REQUIRE(map->lights().size() == 1);
+    const auto& light = map->lights().front();
+    CHECK(map->sector(light.location.sector).id == "hall");
+    CHECK(light.location.point.y - light.range < 0.0F);
 }
 
 TEST_CASE(

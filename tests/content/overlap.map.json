@@ -126,5 +126,14 @@
     { "a": { "wall": "chasm-east-bank" }, "b": { "wall": "bank-chasm-east" } },
     { "a": { "wall": "chasm-east-passage" }, "b": { "wall": "passage-chasm-east" } }
   ],
+  "lights": [
+    {
+      "type": "point",
+      "location": { "sector": "hall", "point": [8, 10, 2.5] },
+      "lumens": 600000,
+      "range": 16,
+      "temperature": 3000
+    }
+  ],
   "start": { "sector": "yard", "point": [8, 4, 0], "yaw": 90 }
 }

@@ -135,6 +135,25 @@ const std::vector<TestMapCameras>& test_map_cameras() {
                         .yaw = Angle::degrees(-127.0F),
                         .pitch = Angle::degrees(-15.0F),
                     },
+                    // From the vault's far corner, back through the transformed portal into the
+                    // den, whose light falls on the vault's floor as far as the opening's sides
+                    // let it, round the shadow of the vault's pillar.
+                    {
+                        .name = "virtual",
+                        .sector = "vault",
+                        .point = {.x = 43.5F, .y = 2.8F, .z = 1.8F},
+                        .yaw = Angle::degrees(200.0F),
+                        .pitch = Angle::degrees(-25.0F),
+                    },
+                    // Down the chain of transformed portals, along whose floor the spot light
+                    // shines through two of them, and stops at the third.
+                    {
+                        .name = "chain",
+                        .sector = "chain-1",
+                        .point = {.x = 2.0F, .y = -0.5F, .z = 1.65F},
+                        .yaw = Angle::degrees(-90.0F),
+                        .pitch = Angle::degrees(-18.0F),
+                    },
                 },
         },
         {

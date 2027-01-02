@@ -56,6 +56,7 @@ wulfhilde_add_tests(renderer
     LABEL gpu
     SOURCES
         light_tests.cpp
+        light_view_tests.cpp
         material_tests.cpp
         measure_frame_tests.cpp
         overlap_tests.cpp

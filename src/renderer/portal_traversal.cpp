@@ -1,5 +1,6 @@
 #include "portal_traversal.hpp"
 
+#include "portal_openings.hpp"
 #include <wulfhilde/core/angle.hpp>
 #include <wulfhilde/core/assertion.hpp>
 #include <wulfhilde/core/matrix4.hpp>
@@ -85,28 +86,6 @@ float spread_of(const Projection& projection) {
 
 // A polygon in clip space.
 using ClipPolygon = std::vector<Vector4>;
-
-// Keeps the part of a polygon where a linear function of its points is 0 or more.
-template <typename Distance> ClipPolygon clip(const ClipPolygon& polygon, Distance distance) {
-    ClipPolygon kept;
-    if (polygon.empty()) {
-        return kept;
-    }
-    auto from = polygon.back();
-    auto from_distance = distance(from);
-    for (const auto& to : polygon) {
-        const auto to_distance = distance(to);
-        if ((from_distance >= 0.0F) != (to_distance >= 0.0F)) {
-            kept.push_back(lerp(from, to, from_distance / (from_distance - to_distance)));
-        }
-        if (to_distance >= 0.0F) {
-            kept.push_back(to);
-        }
-        from = to;
-        from_distance = to_distance;
-    }
-    return kept;
-}
 
 // The window in which a camera sees a wall's opening within the window of the wall's sector, or
 // nothing if it sees none of it.
@@ -226,18 +205,6 @@ struct NestedStart {
     ScreenWindow window;
 };
 
-// The plane of a wall that is a side of a portal, facing the sector beyond it, moved a millimetre
-// the other way so that rounding never clips what the sector beyond holds on the plane itself.
-Plane plane_beyond(const Wall& wall) {
-    constexpr float margin = 0.001F;
-    const auto along = normalize(wall.end - wall.start);
-    const Vector3 normal{.x = along.y, .y = -along.x};
-    return {
-        .normal = normal,
-        .distance = dot(normal, Vector3{.x = wall.start.x, .y = wall.start.y}) - margin,
-    };
-}
-
 // Whether a wall's plane lies so near the eye that the near plane would take away some of what the
 // screen shows of it: a point on the screen lies less than `spread` times as far from the eye as
 // it does ahead of it.
@@ -299,8 +266,7 @@ void walk_through(const Map& map, const Projection& projection, const ViewStart&
                 continue;
             }
             const auto beyond = map.wall(wall.link->wall).sector;
-            if (wall.link->transform != RigidTransform::identity() ||
-                !map.overlapping(beyond).empty()) {
+            if (starts_view(map, wall)) {
                 note_start(walk.starts, {
                                             .wall = wall_id,
                                             .entrance = wall.link->wall,

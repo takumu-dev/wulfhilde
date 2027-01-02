@@ -102,8 +102,9 @@ Sectors that share space, and sectors that cross seen from above but share none.
 12 m under the blue compass sky 4 m up, in white ambient light of 10,000 lux, has a hut in a notch
 of its north side, 4 m on a side. The hut's door, 1.2 m wide, opens into the hall, 10 m by 12 m and
 3.5 m high, lit at a tenth of the yard's light: a hall bigger than the hut, which shares the yard's
-space on either side of the hut and runs on north of the yard. The player starts in the yard,
-facing the door.
+space on either side of the hut and runs on north of the yard. A point light of 600,000 lumens,
+warm at 3,000 K, hangs in the hall 2 m north of the door, and its range of 16 m takes in most of the
+yard. The player starts in the yard, facing the door.
 
 South of the yard, a chasm 4 m across falls 3 m to a floor. The bridge, 2 m wide, crosses it at the
 yard's height to the bank beyond. Under the bridge's southern half, the passage runs east to west
@@ -115,7 +116,8 @@ the passage's mouths, their upper strips.
 
 - **Cases**: a sector that shares another's space, seen through an opening into it from either
   side, confined to the opening and to what lies beyond it, with neither showing through the
-  other; a body in one, held by its own walls alone; and a bridge over a passage, drawn by depth
+  other; a light that shines through the opening onto what lies beyond it, and nowhere else in the
+  space the two sectors share; a body in one, held by its own walls alone; and a bridge over a passage, drawn by depth
   alone in one view.
 - **Cameras**: `bridge`, from the chasm's floor, east at the passage's mouth under the bridge's
   walled half and the pier under its open half; `hut_outside`, from the yard at the hut's door; `hut_inside`, from the
@@ -125,7 +127,8 @@ the passage's mouths, their upper strips.
   and east under the bridge through the passage to the chasm beyond.
 - **Needs eyes**: from the yard, the hall shows only through the door, and from the hall, the yard
   only through the door, with no seam or flicker at the door's edges, and none as the player walks
-  through it or stands in it; in the hall, the yard's walls about the hut stop nothing; from the
+  through it or stands in it; the hall's light spills out of the door across the yard's floor in a
+  patch with the door's shape, and lights nothing of the yard beside the hut; in the hall, the yard's walls about the hut stop nothing; from the
   bridge's open half, the chasm's floor shows below on either side; and from the chasm, the passage
   shows through its mouth below the bridge's walled half, with the chasm beyond at its far end.
 
@@ -178,16 +181,31 @@ the wall, as seen from the doorway, hangs a white point light of 1,500 lumens wh
 `false`, and whose range of 5.5 m ends short of the annex. It leaks past the wall onto the floor
 before it, as such a light does.
 
+Two doorways in the hall's south wall lead to transformed portals, all under 1 lux of white ambient
+light and ceilings 3 m up. The right one as seen from the hall, 2 m wide, opens into the first of
+the chain's four sectors, `chain-1` to `chain-4`, each 3 m wide and 2 m or 3 m long, which lie 22 m
+apart and are joined into one straight passage by three transformed portals 2.4 m wide that only move
+what passes through. A spot light of 12,000 lumens over the passage's near end points down it: its
+light comes through two of the portals, and stops at the third. The left one, 1.5 m wide, opens into
+the den, 4 m by 8 m, where a warm point light of 3,000 lumens hangs to one side of a transformed
+portal 1.5 m wide in its south wall. The portal moves what passes through it and turns it by 90°,
+into the vault, 4 m by 5 m, where a pillar 0.5 m square stands in the light's way.
+
 - **Cases**: a material's emission at its own nits, and at a surface's; the map's ambient light and
   a sector's own, stepping down at the portal between them; glTF's metallic-roughness materials
   with every property, and specular anti-aliasing on a glossy floor with relief; point lights
   flooding round a corner through ordinary portals, one set by its temperature and one by its
   colour; a spot light with inner and outer cones; shadows cast through ordinary portals, by walls
-  and by the sides of openings; and a light that casts none.
+  and by the sides of openings; a light that casts none; a light that shines on through a transformed
+  portal that turns it, clipped at the portal and shadowed by the opening's sides and a pillar beyond;
+  walls on a light's own side of a transformed portal, which keep its light from coming through;
+  and a light down a chain of transformed portals, which stops at the nested light view limit.
 - **Cameras**: `emission`, across the hall at the two lamps; `ambient`, from the hall through the
   doorway into the annex; `flood`, from the corridor into the lobby and the gallery round the
   corner; `spot`, across the gallery at the spot light's patch on its west wall; `leak`, from the
-  store's north-east corner at the wall that its light leaks past.
+  store's north-east corner at the wall that its light leaks past; `virtual`, from the vault's far
+  corner back at the portal, through which the den's light falls; `chain`, from the near end of the
+  chain down it.
 - **Benchmark walk**: `tour`, 6.75 s: east through the doorway into the annex, back into the hall,
   and round to stand facing the lamps.
 - **Needs eyes**: the steel reads as metal and the tiles and plaster as stone, and the tiles' joints
@@ -202,7 +220,11 @@ before it, as such a light does.
   wall or the ceiling beside it; no shadow shows peter-panning, which is a gap of light between it
   and the foot of the wall that casts it, nor does light leak along the corners of a sector; shadows
   don't crawl or flicker as the player walks, nor pop in as a light comes into sight; and in the
-  store, the floor before the wall is lit by the light behind it, with no shadow.
+  store, the floor before the wall is lit by the light behind it, with no shadow; through the vault's
+  portal, the light lies on the floor without a seam or a line at the opening, as it would through a
+  doorway, with the vault dark to either side of it; and down the chain, the floor is lit as far as
+  the third portal and dark past it, with none of the lobby's warm light, which the hall's walls
+  stop.
 
 ### `slopes`
 

@@ -4,8 +4,10 @@
 // about as deep as it is wide.
 #language slang 2026
 module lights;
+import planes;
 
-// A point or spot light, in the coordinates of the sectors it is seen in.
+// A point or spot light in one of its light views, in the coordinates of the sectors it reaches
+// there: where it is, or its image through the portals between.
 public struct LightShading {
     public float3 position;
     // How far its light reaches.
@@ -19,6 +21,9 @@ public struct LightShading {
     // A point light's scale is 0 and its offset 1.
     public float cone_scale;
     public float cone_offset;
+    // The plane of the portal the light view starts at, facing beyond it, where its light falls. The
+    // light's own light view has every point beyond it.
+    public Plane clip;
 };
 
 // What clustering and shading know of a view's lights.
@@ -30,7 +35,8 @@ public struct ViewLighting {
     public float2 focal;
     // The size of the frame, in pixels.
     public float2 extent;
-    // The view's lights among the frame's, by their indices among the map's.
+    // The view's lights among the frame's, each as `light_view_of` and `place_of` read it. Those of
+    // one light at one place come one after another.
     public uint first_light;
     public uint light_count;
     // The view's clusters among the frame's.
@@ -53,6 +59,17 @@ public static const uint cluster_words = lights_per_view / 32;
 static const float slices_near = 0.05;
 static const float slices_far = 16384.0;
 
+// The light view that an entry of a view's list of lights names, by its index among the map's.
+public uint light_view_of(uint listed) {
+    return listed & 0xFFFFFF;
+}
+
+// Which of the places that the view's lights are at an entry's is: the same for the light views
+// that have one light at one place.
+public uint place_of(uint listed) {
+    return listed >> 24;
+}
+
 // The slice a distance ahead of the eye lies in.
 public uint slice_of(float depth) {
     let fraction = log2(max(depth, slices_near) / slices_near) / log2(slices_far / slices_near);
@@ -67,7 +84,8 @@ public float slice_start(uint slice) {
 // The light a light gives a point on a surface facing it, in lux in each channel: its intensity
 // over the square of the distance, windowed so that it falls smoothly to 0 at its range, as
 // Karis gives it, and faded across a spot light's cone, by the square of its attenuation's line,
-// as glTF has it. Within a centimetre, it is as at a centimetre.
+// as glTF has it. Within a centimetre, it is as at a centimetre. Whether it falls there at all is
+// for `falls_on` to say.
 //
 // \param toward_light The way from the point to the light, a unit vector.
 public float3 light_reaching(LightShading light, float3 point, out float3 toward_light) {
@@ -80,4 +98,10 @@ public float3 light_reaching(LightShading light, float3 point, out float3 toward
     let cone =
         saturate((dot(-toward_light, light.direction) * light.cone_scale) + light.cone_offset);
     return light.intensity * (window * window * cone * cone / distance_squared);
+}
+
+// Whether a light's light falls on a point in its light view: beyond the plane of the portal it
+// comes through, if it comes through one.
+public bool falls_on(LightShading light, float3 point) {
+    return beyond(light.clip, point) >= 0.0;
 }

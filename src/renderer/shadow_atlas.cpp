@@ -1,7 +1,7 @@
 #include "shadow_atlas.hpp"
 
+#include "light_views.hpp"
 #include <wulfhilde/renderer/extent.hpp>
-#include <wulfhilde/world/ids.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -41,23 +41,23 @@ ShadowAtlas::ShadowAtlas(std::size_t budget, std::size_t first_side, std::size_t
     : largest_side_(std::max(first_side, second_side)),
       extent_(layer_extent(budget, largest_side_, std::min(first_side, second_side))) {}
 
-void ShadowAtlas::reset(std::size_t light_count) {
-    held_.assign(light_count, std::nullopt);
-    wanted_.assign(light_count, 0);
+void ShadowAtlas::reset(std::size_t view_count) {
+    held_.assign(view_count, std::nullopt);
+    wanted_.assign(view_count, 0);
     noted_ = 0;
 }
 
-void ShadowAtlas::want(LightId light) { wanted_.at(light.index()) = ++noted_; }
+void ShadowAtlas::want(LightViewId view) { wanted_.at(view.index()) = ++noted_; }
 
-std::optional<ShadowPlace> ShadowAtlas::find(LightId light) const {
-    return held_.at(light.index()).transform([](const Held& held) { return held.place; });
+std::optional<ShadowPlace> ShadowAtlas::find(LightViewId view) const {
+    return held_.at(view.index()).transform([](const Held& held) { return held.place; });
 }
 
 bool ShadowAtlas::fits_larger(const ShadowPlace& place) const {
     return (place.y / largest_side_ * largest_side_) + largest_side_ <= extent_.height;
 }
 
-std::optional<ShadowPlace> ShadowAtlas::place(LightId light, ShadowMapSize size) {
+std::optional<ShadowPlace> ShadowAtlas::place(LightViewId view, ShadowMapSize size) {
     const auto in_way = [&](const ShadowPlace& place) {
         return [&, place](const std::optional<Held>& held) {
             return held && overlap(place.x, size.side, held->place.x, held->size.side) &&
@@ -65,7 +65,7 @@ std::optional<ShadowPlace> ShadowAtlas::place(LightId light, ShadowMapSize size)
                    overlap(place.layer, size.faces, held->place.layer, held->size.faces);
         };
     };
-    // When the light wanted last of those whose maps lie in a place was wanted: 0 if none do.
+    // When the light view wanted last of those whose maps lie in a place was wanted: 0 if none do.
     const auto last_wanted = [&](const ShadowPlace& place) {
         std::uint64_t last = 0;
         const auto is_in_way = in_way(place);
@@ -79,7 +79,7 @@ std::optional<ShadowPlace> ShadowAtlas::place(LightId light, ShadowMapSize size)
     // Each place a map of the size may take, one layer after another before the next along, so that
     // maps of one face fill the layers of one place.
     std::optional<ShadowPlace> best;
-    std::pair least{wanted_.at(light.index()), false};
+    std::pair least{wanted_.at(view.index()), false};
     for (std::size_t y = 0; y + size.side <= extent_.height; y += size.side) {
         for (std::size_t x = 0; x + size.side <= extent_.width; x += size.side) {
             for (std::size_t layer = 0; layer + size.faces <= cube_faces; layer += size.faces) {
@@ -93,7 +93,7 @@ std::optional<ShadowPlace> ShadowAtlas::place(LightId light, ShadowMapSize size)
     }
     if (best) {
         std::ranges::replace_if(held_, in_way(*best), std::nullopt);
-        held_.at(light.index()) = {.place = *best, .size = size};
+        held_.at(view.index()) = {.place = *best, .size = size};
     }
     return best;
 }

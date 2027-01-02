@@ -1,5 +1,7 @@
 #include "light_views.hpp"
 
+#include "portal_openings.hpp"
+#include <wulfhilde/core/plane.hpp>
 #include <wulfhilde/core/rigid_transform.hpp>
 #include <wulfhilde/core/vector2.hpp>
 #include <wulfhilde/core/vector3.hpp>
@@ -13,6 +15,8 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <optional>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <vector>
@@ -56,40 +60,126 @@ float distance_to_opening(const Wall& wall, std::span<const Vector3> opening,
     return std::sqrt((off_plane * off_plane) + nearest_squared);
 }
 
-} // namespace
+// A polygon in a map's coordinates.
+using Polygon = std::vector<Vector3>;
 
-LightView flood_light(const Map& map, LightId id) {
-    const auto& light = map.light(id);
-    const auto& point = light.location.point;
+// The area of a convex polygon, in square metres.
+float area_of(const Polygon& polygon) {
+    Vector3 doubled;
+    for (std::size_t corner = 2; corner < polygon.size(); ++corner) {
+        doubled +=
+            cross(polygon.at(corner - 1) - polygon.front(), polygon.at(corner) - polygon.front());
+    }
+    return length(doubled) / 2.0F;
+}
+
+// What a light view's light comes through of an opening that lies beyond the one it starts at: the
+// part that straight lines from the light reach through both, given where the light is.
+Polygon reached_through(const LightView& view, const Vector3& point, Polygon opening) {
+    if (!view.clip) {
+        return opening;
+    }
+    opening = clip(opening, [&](const Vector3& p) { return signed_distance(*view.clip, p); });
+    // The light and each edge of the view's opening span a plane that bounds its light, whose
+    // inside is where the rest of the opening lies.
+    Vector3 middle;
+    for (const auto& corner : view.opening) {
+        middle += corner / static_cast<float>(view.opening.size());
+    }
+    auto from = view.opening.back();
+    for (const auto& to : view.opening) {
+        const auto across = cross(from - point, to - point);
+        const auto inward = dot(across, middle - point) < 0.0F ? -across : across;
+        opening = clip(opening, [&](const Vector3& p) { return dot(inward, p - point); });
+        from = to;
+    }
+    return opening;
+}
+
+// A light view to flood, with the wall of its first sector that the light comes in by, which leads
+// back into the light view it is nested in, or nothing for the one that the light itself is in.
+struct LightViewStart {
+    LightView view;
+    std::optional<WallId> entrance{};
+    std::size_t depth = 0;
+};
+
+// Floods a light view from its first sector, and returns where those nested in it start.
+std::vector<LightViewStart> flood(const Map& map, const Light& light, LightViewStart& start) {
+    // Less light than comes through a square millimetre isn't worth a light view.
+    constexpr float least_area = 1e-6F;
+    auto& sectors = start.view.sectors;
+    const auto point = transform_point(start.view.from_light, light.location.point);
+    std::vector<LightViewStart> nested;
     std::vector<bool> reached(map.sectors().size(), false);
-    reached.at(light.location.sector.index()) = true;
-    std::vector<SectorId> sectors{light.location.sector};
+    reached.at(sectors.front().index()) = true;
     for (std::size_t next = 0; next < sectors.size(); ++next) {
-        for (const auto& loop : map.sector(sectors.at(next)).loops) {
-            for (const auto wall_id : loop) {
-                const auto& wall = map.wall(wall_id);
-                const auto face = map.face(wall_id);
-                if (!wall.link || face.opening.empty()) {
-                    continue;
-                }
-                const auto far = map.wall(wall.link->wall).sector;
-                // The wall faces its sector, to its left.
-                const auto in_front = perp_dot(wall.end - wall.start,
-                                               Vector2{.x = point.x, .y = point.y} - wall.start);
-                // A transformed portal, or a sector that shares space with another, would start a
-                // light view of its own.
-                if (reached.at(far.index()) || wall.link->transform != RigidTransform::identity() ||
-                    !map.overlapping(far).empty() || in_front <= 0.0F ||
-                    distance_to_opening(wall, face.opening, point) >= light.range) {
-                    continue;
-                }
-                reached.at(far.index()) = true;
-                sectors.push_back(far);
+        for (const auto wall_id : map.sector(sectors.at(next)).loops | std::views::join) {
+            const auto& wall = map.wall(wall_id);
+            if (!wall.link || wall_id == start.entrance) {
+                continue;
             }
+            const auto opening = map.face(wall_id).opening;
+            // The wall faces its sector, to its left.
+            const auto in_front =
+                perp_dot(wall.end - wall.start, Vector2{.x = point.x, .y = point.y} - wall.start);
+            if (opening.empty() || in_front <= 0.0F ||
+                distance_to_opening(wall, opening, point) >= light.range) {
+                continue;
+            }
+            const auto beyond = map.wall(wall.link->wall).sector;
+            if (!starts_view(map, wall)) {
+                if (!reached.at(beyond.index())) {
+                    reached.at(beyond.index()) = true;
+                    sectors.push_back(beyond);
+                }
+                continue;
+            }
+            auto through = reached_through(start.view, point, opening);
+            if (area_of(through) < least_area) {
+                continue;
+            }
+            const auto& carry = wall.link->transform;
+            for (auto& corner : through) {
+                corner = transform_point(carry, corner);
+            }
+            nested.push_back({
+                .view =
+                    {
+                        .light = start.view.light,
+                        .from_light = carry * start.view.from_light,
+                        .clip = transform(carry, plane_beyond(wall)),
+                        .opening = std::move(through),
+                        .sectors = {beyond},
+                    },
+                .entrance = wall.link->wall,
+                .depth = start.depth + 1,
+            });
         }
     }
     std::ranges::sort(sectors);
-    return {.light = id, .sectors = std::move(sectors)};
+    return nested;
+}
+
+} // namespace
+
+std::vector<LightView> flood_light(const Map& map, LightId id, std::size_t nested_limit) {
+    const auto& light = map.light(id);
+    std::vector<LightView> views;
+    std::vector<LightViewStart> starts;
+    starts.push_back({.view = {.light = id, .sectors = {light.location.sector}}});
+    for (std::size_t next = 0; next < starts.size(); ++next) {
+        auto start = std::move(starts.at(next));
+        auto nested = flood(map, light, start);
+        if (start.depth < nested_limit) {
+            for (auto& child : nested) {
+                child.view.places_after_parent = starts.size() - next;
+                starts.push_back(std::move(child));
+            }
+        }
+        views.push_back(std::move(start.view));
+    }
+    return views;
 }
 
 } // namespace wulfhilde::detail

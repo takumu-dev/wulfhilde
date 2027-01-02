@@ -138,17 +138,23 @@ class Renderer {
     ///
     /// Each point and spot light floods once, from its sector through each opening it lies in front
     /// of and that lies partly within its range, into the sector beyond and on from there, and
-    /// these sectors are its light view. It stops at a transformed portal, and at an opening into
-    /// space another sector shares.
-    /// A surface in its light view reflects its light as glTF's BRDF does, if the light lies in
-    /// front of the surface: its lumens spread over the whole sphere, so that a spot light is as
-    /// bright within its cone as a point light of the same lumens, in its colour, over the square
-    /// of its distance, windowed to fall smoothly to nothing at its range, and across a spot
+    /// these sectors are its light view. Where a view starts, at a transformed portal or at an
+    /// opening into space another sector shares, a light view nested in that one starts, as deep as
+    /// the settings' nested light view limit: beyond a transformed portal the light shines on as a
+    /// virtual light, its image under the portal transform, and lights only what lies beyond the
+    /// portal's plane. A light that reaches a surface from one place in more than one of its light
+    /// views, such as through two doors, falls on it once.
+    /// A surface in one of its light views reflects its light as glTF's BRDF does, if the light
+    /// lies in front of the surface: its lumens spread over the whole sphere, so that a spot light
+    /// is as bright within its cone as a point light of the same lumens, in its colour, over the
+    /// square of its distance, windowed to fall smoothly to nothing at its range, and across a spot
     /// light's cone, faded from its full level at its inner angle to nothing at its outer one.
     ///
     /// A light casts shadows unless its `shadows` is false: what reaches a surface is what the
     /// light sees past everything that casts in the sectors of its light view, which is every
-    /// surface but a sky, from either side. Shadows are filtered over three texels of the light's
+    /// surface but a sky, from either side. In a nested light view it sees only through the
+    /// portal's opening, and past what casts in the light views that one is nested in, as far as
+    /// the portals it leaves them by. Shadows are filtered over three texels of the light's
     /// shadow map. The shadow maps of the lights that an eye 1.65 m above the start position may
     /// see, whichever way it looks, are rendered here, nearest first, as many as the settings'
     /// shadow atlas holds. The rest are rendered as their lights come into sight, and a light

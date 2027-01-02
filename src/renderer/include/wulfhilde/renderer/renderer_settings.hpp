@@ -80,6 +80,16 @@ struct RendererSettings {
     /// 1 breaks a precondition of the renderer's creation.
     std::size_t view_limit = 16;
 
+    /// How deep light views nest at most, each where a point or spot light's light comes through
+    /// the opening of a portal.
+    ///
+    /// A light view starts where a view does: at a transformed portal, beyond which the light
+    /// shines on as a virtual light, or at an ordinary portal into space that another sector
+    /// shares. Ordinary portals within a light view nest nothing. Past this limit the light stops,
+    /// so 0 stops it at every such portal. Each light view has a shadow map of its own, and counts
+    /// as a light where the atlas and a frame limit them.
+    std::size_t nested_light_view_limit = 2;
+
     /// How many bytes of device memory the atlas that holds shadow maps may take, fixed for the
     /// renderer's life: 64 MB by default, which holds those of ten point lights at their default
     /// resolution.
