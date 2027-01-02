@@ -3,9 +3,11 @@
 #pragma once
 
 #include <wulfhilde/core/plane.hpp>
+#include <wulfhilde/core/vector3.hpp>
 #include <wulfhilde/world/map.hpp>
 #include <wulfhilde/world/wall.hpp>
 
+#include <span>
 #include <vector>
 
 namespace wulfhilde::detail {
@@ -24,6 +26,15 @@ inline constexpr Plane everything_beyond{.distance = -1.0F};
 /// The plane of a wall that is a side of a portal, facing the sector beyond it, moved a millimetre
 /// the other way so that rounding never clips what the sector beyond holds on the plane itself.
 [[nodiscard]] Plane plane_beyond(const Wall& wall);
+
+/// Whether any of an opening lies beyond the plane that a view, or a light view, starts at, so that
+/// a straight line which has come through that plane may go on through the opening. One that lies
+/// along the plane counts. One that comes up to it from before it doesn't, even where a portal's
+/// tolerance or rounding carries it past the plane, by up to 8 mm.
+///
+/// \param start The plane, as `plane_beyond` gives it, in the coordinates of the opening.
+/// \param opening The opening's corners.
+[[nodiscard]] bool reaches_beyond(const Plane& start, std::span<const Vector3> opening);
 
 /// Keeps the part of a convex polygon where a linear function of its points is 0 or more.
 template <typename Point, typename Distance>
