@@ -1407,6 +1407,8 @@ void Drawing::record_passes(const Device& device, VkCommandBuffer commands, cons
                               std::as_bytes(std::span(&scene_constants, 1)));
         vkCmdSetStencilReference(commands, VK_STENCIL_FACE_FRONT_AND_BACK,
                                  narrow<std::uint32_t>(record.depth));
+        // Each surface is a draw of its own, and not one of an indirect draw's, because Mesa 26.2.7
+        // on an Intel GPU drew some maps blank, or hung, with vkCmdDrawIndirectCount here.
         for (const auto& vertices : draws) {
             vkCmdDraw(commands, narrow<std::uint32_t>(vertices.count), 1,
                       narrow<std::uint32_t>(vertices.first), 0);
