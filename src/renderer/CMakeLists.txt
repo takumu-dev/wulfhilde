@@ -26,6 +26,7 @@ wulfhilde_add_module(renderer
         barriers.hpp
         bindless_descriptors.cpp
         bindless_descriptors.hpp
+        buffers.hpp
         device.cpp
         device.hpp
         drawing.cpp
@@ -50,6 +51,10 @@ wulfhilde_add_module(renderer
         required_profile.hpp
         sector_geometry.cpp
         sector_geometry.hpp
+        shadow_atlas.cpp
+        shadow_atlas.hpp
+        shadow_maps.cpp
+        shadow_maps.hpp
         vma.cpp
         vulkan.cpp
         vulkan.hpp
@@ -83,6 +88,7 @@ wulfhilde_renderer_settings(wulfhilde_renderer)
 
 wulfhilde_add_shaders(wulfhilde_renderer
     SOURCES
+        shaders/casters.slang
         shaders/clusters.slang
         shaders/culling.slang
         shaders/fills.slang

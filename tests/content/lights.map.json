@@ -38,11 +38,33 @@
       "loops": [
         [
           { "start": [8, 1], "surface": { "material": "materials/plaster" } },
+          { "id": "annex-store", "start": [9, 1], "surface": { "material": "materials/plaster" } },
+          { "start": [10.5, 1], "surface": { "material": "materials/plaster", "offset": [2.5, 0] } },
           { "start": [12, 1], "surface": { "material": "materials/corrugated_steel" } },
           { "start": [12, 5], "surface": { "material": "materials/plaster" } },
           { "start": [8, 5], "surface": { "material": "materials/plaster" } },
           { "id": "annex-hall", "start": [8, 4], "surface": { "material": "materials/plaster" } },
           { "start": [8, 2.5], "surface": { "material": "materials/plaster" } }
+        ]
+      ]
+    },
+    {
+      "id": "store",
+      "floor": { "height": 0, "material": "materials/tiles" },
+      "ceiling": { "height": 3, "material": "materials/grid/ceiling" },
+      "ambient": { "color": [1, 1, 1], "lux": 1 },
+      "loops": [
+        [
+          { "start": [8, -7], "surface": { "material": "materials/plaster" } },
+          { "start": [12, -7], "surface": { "material": "materials/plaster" } },
+          { "start": [12, 1], "surface": { "material": "materials/plaster" } },
+          { "id": "store-annex", "start": [10.5, 1], "surface": { "material": "materials/plaster" } },
+          { "start": [9, 1], "surface": { "material": "materials/plaster", "offset": [3, 0] } },
+          { "start": [8, 1], "surface": { "material": "materials/plaster" } },
+          { "start": [8, -3], "surface": { "material": "materials/plaster" } },
+          { "start": [10.5, -3], "surface": { "material": "materials/plaster" } },
+          { "start": [10.5, -3.2], "surface": { "material": "materials/plaster" } },
+          { "start": [8, -3.2], "surface": { "material": "materials/plaster", "offset": [4.2, 0] } }
         ]
       ]
     },
@@ -98,6 +120,7 @@
   ],
   "portals": [
     { "a": { "wall": "hall-annex" }, "b": { "wall": "annex-hall" } },
+    { "a": { "wall": "annex-store" }, "b": { "wall": "store-annex" } },
     { "a": { "wall": "hall-lobby" }, "b": { "wall": "lobby-hall" } },
     { "a": { "wall": "lobby-corridor" }, "b": { "wall": "corridor-lobby" } },
     { "a": { "wall": "corridor-gallery" }, "b": { "wall": "gallery-corridor" } }
@@ -126,6 +149,13 @@
       "pitch": -20,
       "inner": 10,
       "outer": 18
+    },
+    {
+      "type": "point",
+      "location": { "sector": "store", "point": [9, -5, 2.4] },
+      "lumens": 1500,
+      "range": 5.5,
+      "shadows": false
     }
   ],
   "start": { "sector": "hall", "point": [2, 3, 0], "yaw": 0 }

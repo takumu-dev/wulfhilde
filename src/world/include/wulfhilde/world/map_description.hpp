@@ -262,7 +262,8 @@ struct LightDescription {
     /// luminance of white, in place of `color`, or nothing to take `color`.
     std::optional<float> temperature{};
 
-    /// Whether it casts shadows.
+    /// Whether it casts shadows. Without them, its light reaches every surface that faces it within
+    /// its range in the sectors it floods, even behind a wall.
     bool shadows = true;
 
     /// For a spot light, how far its axis turns left from +X, anticlockwise seen from above.

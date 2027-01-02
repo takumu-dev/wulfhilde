@@ -2,37 +2,21 @@
 // lumens, its distance, its range, its cone and its colour, and which sectors it reaches through
 // the portals of its own.
 #include "gpu_test.hpp"
-#include <wulfhilde/assets/map_assets.hpp>
+#include "lit_maps.hpp"
 #include <wulfhilde/assets/material.hpp>
 #include <wulfhilde/core/angle.hpp>
 #include <wulfhilde/core/color.hpp>
-#include <wulfhilde/core/rotation.hpp>
-#include <wulfhilde/core/vector2.hpp>
 #include <wulfhilde/core/vector3.hpp>
-#include <wulfhilde/renderer/camera.hpp>
-#include <wulfhilde/renderer/extent.hpp>
-#include <wulfhilde/renderer/image.hpp>
-#include <wulfhilde/renderer/renderer.hpp>
-#include <wulfhilde/world/ids.hpp>
 #include <wulfhilde/world/map.hpp>
 #include <wulfhilde/world/map_description.hpp>
 
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstddef>
-#include <cstdint>
-#include <cstdlib>
-#include <format>
-#include <map>
-#include <numbers>
 #include <optional>
-#include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 namespace {
@@ -42,120 +26,13 @@ using wulfhilde::Color;
 using wulfhilde::LightDescription;
 using wulfhilde::LightType;
 using wulfhilde::Material;
-using wulfhilde::Vector2;
 using wulfhilde::Vector3;
-
-using Pixel = std::array<std::uint8_t, 4>;
-
-constexpr Color white{.r = 1.0F, .g = 1.0F, .b = 1.0F};
-constexpr Color black{};
-
-// The illuminance under which the tests' pinned exposure shows a mid-grey surface as a mid-grey.
-constexpr float mid_lux = 250.0F;
-
-constexpr auto pi = std::numbers::pi_v<float>;
 
 // What a white, fully rough dielectric reflects of light falling straight on it, seen straight on,
 // per steradian, as glTF's BRDF has it: the diffuse lobe of the 96% that its Fresnel term doesn't
 // reflect, and a specular lobe of 4%, whose GGX distribution at a roughness of 1 is 1/π and whose
 // visibility is 1/4. A Lambertian white surface reflects 1/π.
 constexpr float white_straight_on = (0.96F + (0.04F * 0.25F)) / pi;
-
-// One wall of a sector's loop: where it starts, its material, and its id if it is a side of a
-// portal.
-struct WallSpec {
-    Vector2 start;
-    std::string_view material = "wall";
-    std::string_view id{};
-};
-
-// A sector bounded by a loop of walls, its floor 0 m up and its ceiling 3 m up.
-wulfhilde::SectorDescription sector(std::string id, const std::vector<WallSpec>& walls,
-                                    std::string floor_material = "floor") {
-    wulfhilde::SectorDescription description{
-        .id = std::move(id),
-        .floor = {.height = 0.0F, .material = std::move(floor_material)},
-        .ceiling = {.height = 3.0F, .material = "ceiling"},
-        .loops = {{}},
-    };
-    for (const auto& wall : walls) {
-        auto& added = description.loops.front().emplace_back(wulfhilde::WallDescription{
-            .start = wall.start,
-            .surface = {.material = std::string(wall.material)},
-        });
-        if (!wall.id.empty()) {
-            added.id = std::string(wall.id);
-        }
-    }
-    return description;
-}
-
-// The box: a square sector 4 m on a side from (0, 0) to (4, 4), 3 m high, with no ambient light.
-// Its floor's material is "floor", its east wall's "east", and every other surface's "wall" or
-// "ceiling".
-wulfhilde::MapDescription box_map() {
-    return {
-        .sectors =
-            {
-                sector("box",
-                       {
-                           {.start = {.x = 0.0F, .y = 0.0F}},
-                           {.start = {.x = 4.0F, .y = 0.0F}, .material = "east"},
-                           {.start = {.x = 4.0F, .y = 4.0F}},
-                           {.start = {.x = 0.0F, .y = 4.0F}},
-                       }),
-            },
-        .start = {.sector = "box", .point = {.x = 2.0F, .y = 2.0F}},
-    };
-}
-
-// A point light in a sector, reaching 20 m, far beyond what the tests look at.
-LightDescription point_light(std::string sector, Vector3 point, float lumens) {
-    return {
-        .location = {.sector = std::move(sector), .point = point},
-        .lumens = lumens,
-        .range = 20.0F,
-    };
-}
-
-// The lumens of a point light that gives an illuminance to a surface facing it at a distance.
-float lumens_for(float lux, float distance) { return lux * 4.0F * pi * distance * distance; }
-
-// A spot light in the box, 1.5 m above the middle of its floor, pointing straight down, as bright
-// as a point light that gives the floor below it the tests' mid-grey illuminance, at its full
-// level within 20° of its axis and fading to nothing at 30°.
-LightDescription downlight() {
-    auto light = point_light("box", {.x = 2.0F, .y = 2.0F, .z = 1.5F}, lumens_for(mid_lux, 1.5F));
-    light.type = LightType::spot;
-    light.pitch = Angle::degrees(-90.0F);
-    light.inner = Angle::degrees(20.0F);
-    light.outer = Angle::degrees(30.0F);
-    return light;
-}
-
-// A map with lights added to it.
-wulfhilde::MapDescription with_lights(wulfhilde::MapDescription description,
-                                      std::vector<LightDescription> lights) {
-    description.lights = std::move(lights);
-    return description;
-}
-
-wulfhilde::Map make_map(wulfhilde::MapDescription description) {
-    auto map = wulfhilde::Map::create(std::move(description));
-    if (!map) {
-        FAIL(std::format("the description has problems:\n{}", map.error()));
-    }
-    return *std::move(map);
-}
-
-// A material of a base colour, fully rough and not metal, without textures.
-Material plain(Color color) {
-    return {
-        .color = {.factor = color},
-        .roughness = {.factor = 1.0F},
-        .metallic = {.factor = 0.0F},
-    };
-}
 
 // A black material that glows white at a luminance.
 Material glowing(float nits) {
@@ -164,97 +41,10 @@ Material glowing(float nits) {
     return material;
 }
 
-// The assets of a map, every material white but those given.
-wulfhilde::MapAssets assets_of(const wulfhilde::Map& map,
-                               const std::map<std::string, Material>& materials = {}) {
-    wulfhilde::MapAssets assets;
-    for (const auto& path : map.materials()) {
-        const auto given = materials.find(path);
-        assets.materials.push_back(given != materials.end() ? given->second : plain(white));
-    }
-    return assets;
-}
-
-constexpr wulfhilde::Extent image_extent{.width = 128, .height = 128};
-
-// What a camera with a field of view of 90° sees of a map, from a point in a sector, in an image.
-class View {
-  public:
-    View(const wulfhilde::Map& map, const wulfhilde::MapAssets& assets, std::string_view sector,
-         Vector3 eye, Angle yaw, Angle pitch)
-        : camera_{
-              .location =
-                  {
-                      .sector = map.find_sector(sector).value_or(wulfhilde::SectorId(0)),
-                      .point = eye,
-                  },
-              .orientation =
-                  wulfhilde::Rotation::from_yaw_pitch_roll(yaw, pitch, Angle::degrees(0.0F)),
-              .vertical_field_of_view = Angle::degrees(90.0F),
-          } {
-        auto renderer = wulfhilde::Renderer::create_headless(gpu_test_settings);
-        require_value(renderer);
-        require_value(renderer->set_map(map, assets));
-        auto image = renderer->render_image(camera_, image_extent);
-        require_value(image);
-        image_ = *std::move(image);
-    }
-
-    // The pixel a point of the map lies in, projected as the renderer projects it.
-    [[nodiscard]] Pixel at(Vector3 point) const {
-        const auto relative = wulfhilde::rotate(wulfhilde::inverse(camera_.orientation),
-                                                point - camera_.location.point);
-        const auto width = static_cast<float>(image_extent.width);
-        const auto height = static_cast<float>(image_extent.height);
-        const auto vertical = 1.0F / std::tan(camera_.vertical_field_of_view.in_radians() / 2.0F);
-        const auto horizontal = vertical * height / width;
-        // Forward, left and up are x, y and z in the camera's own axes.
-        const auto x = (1.0F - (horizontal * relative.y / relative.x)) * width / 2.0F;
-        const auto y = (1.0F - (vertical * relative.z / relative.x)) * height / 2.0F;
-        REQUIRE(relative.x > 0.0F);
-        REQUIRE((x >= 0.0F && x < width && y >= 0.0F && y < height));
-        const auto start =
-            ((static_cast<std::size_t>(y) * image_extent.width) + static_cast<std::size_t>(x)) *
-            wulfhilde::Image::bytes_per_pixel;
-        Pixel pixel{};
-        std::ranges::copy(image_.pixels().subspan(start, pixel.size()), pixel.begin());
-        return pixel;
-    }
-
-  private:
-    wulfhilde::Camera camera_;
-    wulfhilde::Image image_{{.width = 1, .height = 1}, std::vector<std::uint8_t>(4)};
-};
-
-// A point of the box's floor, seen straight down from 1.5 m above its middle.
-Pixel box_floor(const wulfhilde::Map& map, const wulfhilde::MapAssets& assets, Vector3 point) {
-    const View seen(map, assets, "box", {.x = 2.0F, .y = 2.0F, .z = 1.5F}, Angle::degrees(0.0F),
-                    Angle::degrees(-90.0F));
-    return seen.at(point);
-}
-
-constexpr Vector3 middle_of_floor{.x = 2.0F, .y = 2.0F, .z = 0.0F};
-
 // The middle of the box's floor as it shows glowing at a luminance, under no light.
 Pixel glow_at(float nits) {
     const auto map = make_map(box_map());
     return box_floor(map, assets_of(map, {{"floor", glowing(nits)}}), middle_of_floor);
-}
-
-std::string describe(const Pixel& pixel) {
-    return std::format("({}, {}, {}, {})", pixel.at(0), pixel.at(1), pixel.at(2), pixel.at(3));
-}
-
-// Whether two pixels match in every channel, give or take a step of rounding.
-bool matches(const Pixel& a, const Pixel& b) {
-    return std::ranges::all_of(std::array{0, 1, 2}, [&](std::size_t channel) {
-        return std::abs(int{a.at(channel)} - int{b.at(channel)}) <= 1;
-    });
-}
-
-// Whether a pixel is black in every channel.
-bool is_black(const Pixel& pixel) {
-    return pixel.at(0) == 0 && pixel.at(1) == 0 && pixel.at(2) == 0;
 }
 
 } // namespace
@@ -420,8 +210,8 @@ TEST_CASE_METHOD(GpuTest,
 }
 
 TEST_CASE_METHOD(GpuTest,
-                 "a light's light floods from its sector through ordinary portals within its "
-                 "range, round corners",
+                 "the light of a light without shadows floods from its sector through ordinary "
+                 "portals within its range, round corners and through walls",
                  "[renderer]") {
     // Three rooms round a corner: the light's room from (0, 0) to (4, 4), a room east of it from
     // (4, 0) to (12, 4) through a doorway from y = 1 to 3, and a room north of that from (4, 4) to
@@ -429,6 +219,7 @@ TEST_CASE_METHOD(GpuTest,
     const auto rooms = [](float range) {
         auto light = point_light("west", {.x = 1.0F, .y = 2.0F, .z = 1.5F}, 20'000.0F);
         light.range = range;
+        light.shadows = false;
         return make_map(
             with_lights(
                 {

@@ -125,6 +125,16 @@ const std::vector<TestMapCameras>& test_map_cameras() {
                         .yaw = Angle::degrees(162.0F),
                         .pitch = Angle::degrees(-5.0F),
                     },
+                    // From the store's north-east, at the wall that stands out from its west side,
+                    // before which the light that hangs behind it pools on the floor, for that
+                    // light casts no shadows.
+                    {
+                        .name = "leak",
+                        .sector = "store",
+                        .point = {.x = 11.5F, .y = 0.4F, .z = 1.65F},
+                        .yaw = Angle::degrees(-127.0F),
+                        .pitch = Angle::degrees(-15.0F),
+                    },
                 },
         },
         {

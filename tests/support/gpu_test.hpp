@@ -8,6 +8,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstddef>
 #include <expected>
 #include <limits>
 #include <mutex>
@@ -25,11 +26,12 @@ inline constexpr wulfhilde::RendererSettings gpu_test_settings{
 };
 
 // The settings an `image` test renders with: those a game ships with, under validation, but with
-// exposure taking at once what each image meters, so that a reference shows the map as it looks
-// once exposure has settled.
+// exposure taking at once what each image meters, and with every shadow map in sight rendered for
+// it, so that a reference shows the map as it looks once both have settled.
 inline constexpr wulfhilde::RendererSettings image_test_settings{
     .validation = true,
     .exposure_adaptation_speed = std::numeric_limits<float>::infinity(),
+    .shadow_maps_per_frame = std::numeric_limits<std::size_t>::max(),
 };
 
 // Requires a result from the renderer to hold a value, failing with its error when it doesn't.

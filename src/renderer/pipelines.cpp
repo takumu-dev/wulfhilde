@@ -1,6 +1,7 @@
 #include "pipelines.hpp"
 
 #include "device.hpp"
+#include "formats.hpp"
 #include "owned_handle.hpp"
 #include "vulkan.hpp"
 #include <wulfhilde/core/assertion.hpp>
@@ -121,10 +122,12 @@ create_compute_pipeline(const Device& device, std::span<const std::uint32_t> spi
 
 std::expected<PipelineHandle, DeviceError>
 create_graphics_pipeline(const Device& device, const GraphicsPipelineDescription& description) {
-    const std::array entry_points{
+    std::vector entry_points{
         std::pair{VK_SHADER_STAGE_VERTEX_BIT, description.vertex_entry_point},
-        std::pair{VK_SHADER_STAGE_FRAGMENT_BIT, description.fragment_entry_point},
     };
+    if (!description.fragment_entry_point.empty()) {
+        entry_points.emplace_back(VK_SHADER_STAGE_FRAGMENT_BIT, description.fragment_entry_point);
+    }
     auto stages = ShaderStages::create(device, description.spirv, entry_points,
                                        description.specialization_constants);
     if (!stages) {
@@ -132,13 +135,18 @@ create_graphics_pipeline(const Device& device, const GraphicsPipelineDescription
     }
     const auto infos = stages->infos();
 
+    const bool has_color = description.color_format != VK_FORMAT_UNDEFINED;
     const bool has_depth = description.depth_stencil_format != VK_FORMAT_UNDEFINED;
+    const bool has_stencil = has_depth && (aspects_of(description.depth_stencil_format) &
+                                           VK_IMAGE_ASPECT_STENCIL_BIT) != 0;
     const VkPipelineRenderingCreateInfo rendering{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
-        .colorAttachmentCount = 1,
+        .viewMask = description.view_mask,
+        .colorAttachmentCount = has_color ? 1U : 0U,
         .pColorAttachmentFormats = &description.color_format,
         .depthAttachmentFormat = description.depth_stencil_format,
-        .stencilAttachmentFormat = description.depth_stencil_format,
+        .stencilAttachmentFormat =
+            has_stencil ? description.depth_stencil_format : VK_FORMAT_UNDEFINED,
     };
     const VkPipelineVertexInputStateCreateInfo vertex_input{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
@@ -157,6 +165,9 @@ create_graphics_pipeline(const Device& device, const GraphicsPipelineDescription
         .polygonMode = VK_POLYGON_MODE_FILL,
         .cullMode = description.cull_mode,
         .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
+        // Depth is reversed, so what lies farther away has less of it.
+        .depthBiasEnable = description.slope_scaled_bias != 0.0F ? VK_TRUE : VK_FALSE,
+        .depthBiasSlopeFactor = -description.slope_scaled_bias,
         .lineWidth = 1.0F,
     };
     const VkPipelineMultisampleStateCreateInfo multisample{
@@ -176,7 +187,7 @@ create_graphics_pipeline(const Device& device, const GraphicsPipelineDescription
         .depthTestEnable = has_depth ? VK_TRUE : VK_FALSE,
         .depthWriteEnable = has_depth && description.writes_depth ? VK_TRUE : VK_FALSE,
         .depthCompareOp = description.ignores_depth ? VK_COMPARE_OP_ALWAYS : VK_COMPARE_OP_GREATER,
-        .stencilTestEnable = has_depth ? VK_TRUE : VK_FALSE,
+        .stencilTestEnable = has_stencil ? VK_TRUE : VK_FALSE,
         .front = stencil,
         .back = stencil,
     };
@@ -188,10 +199,10 @@ create_graphics_pipeline(const Device& device, const GraphicsPipelineDescription
     };
     const VkPipelineColorBlendStateCreateInfo blend{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
-        .attachmentCount = 1,
+        .attachmentCount = has_color ? 1U : 0U,
         .pAttachments = &attachment,
     };
-    // The stencil's reference is set while drawing, and only a pipeline with depth tests it.
+    // The stencil's reference is set while drawing, and only a pipeline with stencil tests it.
     const std::array dynamic_states{
         VK_DYNAMIC_STATE_VIEWPORT,
         VK_DYNAMIC_STATE_SCISSOR,
@@ -199,7 +210,7 @@ create_graphics_pipeline(const Device& device, const GraphicsPipelineDescription
     };
     const VkPipelineDynamicStateCreateInfo dynamic{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
-        .dynamicStateCount = narrow<std::uint32_t>(dynamic_states.size() - (has_depth ? 0 : 1)),
+        .dynamicStateCount = narrow<std::uint32_t>(dynamic_states.size() - (has_stencil ? 0 : 1)),
         .pDynamicStates = dynamic_states.data(),
     };
     const VkGraphicsPipelineCreateInfo info{

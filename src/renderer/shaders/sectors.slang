@@ -9,23 +9,9 @@
 import bindless;
 import brdf;
 import lights;
+import sector_vertices;
+import shadows;
 import views;
-
-// One corner of a triangle of a sector's surface or sky, in the sector's coordinates, with what
-// shades it.
-struct SectorVertex {
-    float3 position;
-    // Where the material's textures are sampled, in repeats from an image's top-left corner.
-    float2 texture_coordinates;
-    // Out of the surface, into the sector.
-    float3 normal;
-    // The way u runs on the surface, and in w, 1 where v runs the way of the normal's cross product
-    // with it and -1 where it runs the other way.
-    float4 tangent;
-    // What shades it, by its index among the materials: the surface's material, or the sky.
-    uint material;
-    uint sector;
-};
 
 // A property of one value: a factor times one channel of a texture.
 struct ValueShading {
@@ -85,6 +71,14 @@ struct SceneConstants {
     uint* clusters;
     // Each light's bit for each sector its light view holds, in words of 32, light by light.
     uint* light_sectors;
+    // Where each light's shadow map lies, and how each of its faces projects, `shadow_faces` for
+    // each light, light by light.
+    ShadowMap* shadow_maps;
+    float4x4* shadow_projections;
+    // The atlas that holds the shadow maps, by its index among the bindless set's sampled images,
+    // and the sampler that compares with it.
+    uint2 shadow_atlas;
+    uint2 shadow_sampler;
 };
 
 [vk::push_constant] ConstantBuffer<SceneConstants> scene;
@@ -97,6 +91,10 @@ struct Placed {
     float clip : SV_ClipDistance;
     // Where the fragment is, in the sector's coordinates.
     float3 point : POINT;
+    // The same, but never off the surface, as the point may be where the surface covers a pixel in
+    // part and not its centre. Shadows are looked up here, since past the surface's edge the point
+    // may lie behind another.
+    centroid float3 covered : COVERED;
     float2 texture_coordinates : TEXCOORD;
     float3 normal : NORMAL;
     float4 tangent : TANGENT;
@@ -111,6 +109,7 @@ Placed place(uint vertex : SV_VulkanVertexID) {
     placed.position = mul(scene.view.view_projection, float4(corner.position, 1.0));
     placed.clip = beyond_clip(*scene.view, corner.position);
     placed.point = corner.position;
+    placed.covered = corner.position;
     placed.texture_coordinates = corner.texture_coordinates;
     placed.normal = corner.normal;
     placed.tangent = corner.tangent;
@@ -156,7 +155,8 @@ bool reaches(ViewLighting lighting, uint light, uint sector) {
 
 // The luminance a surface reflects toward the eye of the light of the point and spot lights that
 // reach it, in nits in each channel: those its cluster holds whose light views hold its sector, and
-// which lie in front of the surface itself, whatever its normal texture says.
+// which lie in front of the surface itself, whatever its normal texture says, each as far as its
+// shadow map lets its light through.
 float3 reflected_lights(Placed placed, Response response, float3 surface_normal, float3 normal,
                         float3 toward_eye) {
     let lighting = *scene.lighting;
@@ -166,6 +166,8 @@ float3 reflected_lights(Placed placed, Response response, float3 surface_normal,
                   + (cluster_columns * (min(tile.y, cluster_rows - 1)
                                         + (cluster_rows * slice_of(clip.w))));
     let first_word = (lighting.first_cluster + cluster) * cluster_words;
+    let atlas = DescriptorHandle<Texture2DArray<float>>(scene.shadow_atlas);
+    let compare = DescriptorHandle<SamplerComparisonState>(scene.shadow_sampler);
     var reflected = float3(0.0);
     for (uint word = 0; word * 32 < lighting.light_count; ++word) {
         var bits = scene.clusters[first_word + word];
@@ -177,9 +179,12 @@ float3 reflected_lights(Placed placed, Response response, float3 surface_normal,
             }
             var toward_light = float3(0.0);
             let illuminance = light_reaching(scene.lights[index], placed.point, toward_light);
-            if (dot(surface_normal, toward_light) > 0.0) {
+            if (dot(surface_normal, toward_light) > 0.0 && any(illuminance > 0.0)) {
+                let past_shadows = light_past_shadows(
+                    scene.shadow_maps[index], scene.shadow_projections + (index * shadow_faces),
+                    atlas, compare, scene.lights[index].position, placed.covered, surface_normal);
                 reflected += brdf(response, normal, toward_eye, toward_light) * illuminance
-                             * saturate(dot(normal, toward_light));
+                             * (past_shadows * saturate(dot(normal, toward_light)));
             }
         }
     }

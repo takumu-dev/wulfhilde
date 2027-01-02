@@ -151,6 +151,21 @@ std::vector<std::string_view> missing_features(VkPhysicalDevice device, std::uin
     if ((depth.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) == 0) {
         missing.emplace_back("a 32-bit float depth format with stencil");
     }
+    // Shadow maps are drawn into, then read through a sampler that compares depths and filters
+    // between what it finds.
+    constexpr VkFormatFeatureFlags2 shadow_features =
+        VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT |
+        VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
+        VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_DEPTH_COMPARISON_BIT;
+    VkFormatProperties3 shadow{.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3};
+    VkFormatProperties2 properties{
+        .sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2,
+        .pNext = &shadow,
+    };
+    vkGetPhysicalDeviceFormatProperties2(device, shadow_depth_format, &properties);
+    if ((shadow.optimalTilingFeatures & shadow_features) != shadow_features) {
+        missing.emplace_back("a 32-bit float depth format that shaders compare with, filtered");
+    }
     return missing;
 }
 

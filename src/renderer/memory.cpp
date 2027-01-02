@@ -116,11 +116,14 @@ void Buffer::reset() noexcept {
     }
 }
 
-std::expected<GpuImage, DeviceError>
-GpuImage::create(VmaAllocator allocator, VkDevice device, VkFormat format, Extent extent,
-                 VkImageUsageFlags usage, VkSampleCountFlagBits samples, std::uint32_t levels) {
+std::expected<GpuImage, DeviceError> GpuImage::create(VmaAllocator allocator, VkDevice device,
+                                                      VkFormat format, Extent extent,
+                                                      VkImageUsageFlags usage,
+                                                      VkSampleCountFlagBits samples,
+                                                      std::uint32_t levels, std::uint32_t layers) {
     WULFHILDE_ASSERT(extent.width > 0 && extent.height > 0, "an image has at least one pixel");
     WULFHILDE_ASSERT(levels > 0, "an image has at least one mip level");
+    WULFHILDE_ASSERT(layers > 0, "an image has at least one layer");
     const VkImageCreateInfo image_info{
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .imageType = VK_IMAGE_TYPE_2D,
@@ -132,7 +135,7 @@ GpuImage::create(VmaAllocator allocator, VkDevice device, VkFormat format, Exten
                 .depth = 1,
             },
         .mipLevels = levels,
-        .arrayLayers = 1,
+        .arrayLayers = layers,
         .samples = samples,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
         .usage = usage,
@@ -152,13 +155,13 @@ GpuImage::create(VmaAllocator allocator, VkDevice device, VkFormat format, Exten
     const VkImageViewCreateInfo view_info{
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
         .image = image,
-        .viewType = VK_IMAGE_VIEW_TYPE_2D,
+        .viewType = layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D,
         .format = format,
         .subresourceRange =
             {
                 .aspectMask = aspects_of(format),
                 .levelCount = levels,
-                .layerCount = 1,
+                .layerCount = layers,
             },
     };
     VkImageView view = VK_NULL_HANDLE;
