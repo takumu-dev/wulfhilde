@@ -350,65 +350,15 @@ TEST_CASE_METHOD(GpuTest,
     CHECK(is_black(closet));
 }
 
-TEST_CASE_METHOD(GpuTest,
-                 "a light in a sector that shares space with another lights its own sector where "
-                 "it is seen in a view of its own, and not the sector it shares space with",
-                 "[renderer]") {
-    // The yard, from (0, 0) to (10, 8), has a notch in its north side from x = 4 to 6, down to
-    // y = 4, where a hut stands. A door in the hut's south face, from x = 4.5 to 5.5, leads into
-    // the hall, a room from (2, 4) to (8, 7) wider than the hut, which shares the yard's space on
-    // either side of it. The light hangs in the hall inside the hut.
-    const auto map = make_map(with_lights(
-        {
-            .sectors =
-                {
-                    sector("yard",
-                           {
-                               {.start = {.x = 0.0F, .y = 0.0F}},
-                               {.start = {.x = 10.0F, .y = 0.0F}},
-                               {.start = {.x = 10.0F, .y = 8.0F}},
-                               {.start = {.x = 6.0F, .y = 8.0F}},
-                               {.start = {.x = 6.0F, .y = 4.0F}},
-                               {.start = {.x = 5.5F, .y = 4.0F}, .id = "yard-door"},
-                               {.start = {.x = 4.5F, .y = 4.0F}},
-                               {.start = {.x = 4.0F, .y = 4.0F}},
-                               {.start = {.x = 4.0F, .y = 8.0F}},
-                               {.start = {.x = 0.0F, .y = 8.0F}},
-                           }),
-                    sector("hall",
-                           {
-                               {.start = {.x = 2.0F, .y = 4.0F}},
-                               {.start = {.x = 4.5F, .y = 4.0F}, .id = "hall-door"},
-                               {.start = {.x = 5.5F, .y = 4.0F}},
-                               {.start = {.x = 8.0F, .y = 4.0F}},
-                               {.start = {.x = 8.0F, .y = 7.0F}},
-                               {.start = {.x = 2.0F, .y = 7.0F}},
-                           }),
-                },
-            .portals = {{.a = {.id = "yard-door"}, .b = {.id = "hall-door"}}},
-            .start = {.sector = "yard", .point = {.x = 5.0F, .y = 1.0F}},
-        },
-        {point_light("hall", {.x = 5.0F, .y = 5.5F, .z = 1.5F}, 5'000.0F)}));
-    // From the yard, looking north and down through the door.
-    const View seen(map, assets_of(map), "yard", {.x = 5.0F, .y = 2.0F, .z = 2.0F},
-                    Angle::degrees(90.0F), Angle::degrees(-30.0F));
-
-    const auto hall_floor = seen.at({.x = 5.0F, .y = 4.6F, .z = 0.0F});
-    const auto yard_floor = seen.at({.x = 5.0F, .y = 3.5F, .z = 0.0F});
-
-    CAPTURE(describe(hall_floor), describe(yard_floor));
-    CHECK(hall_floor.at(1) > 16);
-    CHECK(is_black(yard_floor));
-}
-
-TEST_CASE_METHOD(GpuTest,
-                 "a light lights no sector beyond a transformed portal, though the sector lies "
-                 "within its range in its own coordinates",
-                 "[renderer]") {
+TEST_CASE_METHOD(
+    GpuTest,
+    "a light lights a sector beyond a transformed portal only through the portal, though "
+    "the sector lies as near it in its own coordinates",
+    "[renderer]") {
     // The room, from (0, 0) to (4, 4), has a door in its east wall from y = 1.5 to 2.5. Through a
     // portal that moves it 8 m west, the door opens into the west wall of the annex, from (-4, 0)
-    // to (0, 4), which lies just beyond the room's solid west wall. The light hangs in the room,
-    // in front of the door and 1.5 m from the annex's floor in the annex's own coordinates.
+    // to (0, 4), which lies just beyond the room's solid west wall. The light hangs in the room, 3
+    // m in front of the door. In the annex's own coordinates, it hangs 1 m east of the annex too.
     const auto map = make_map(with_lights(
         {
             .sectors =
@@ -452,10 +402,10 @@ TEST_CASE_METHOD(GpuTest,
         return seen.at(point);
     };
 
-    const auto room_floor = floor_of("room", {.x = 1.5F, .y = 2.0F, .z = 0.0F});
-    const auto annex_floor = floor_of("annex", {.x = -0.5F, .y = 2.0F, .z = 0.0F});
+    const auto before_the_door = floor_of("annex", {.x = -2.5F, .y = 2.0F, .z = 0.0F});
+    const auto beside_the_light = floor_of("annex", {.x = -0.5F, .y = 0.5F, .z = 0.0F});
 
-    CAPTURE(describe(room_floor), describe(annex_floor));
-    CHECK(room_floor.at(1) > 16);
-    CHECK(is_black(annex_floor));
+    CAPTURE(describe(before_the_door), describe(beside_the_light));
+    CHECK(before_the_door.at(1) > 16);
+    CHECK(is_black(beside_the_light));
 }

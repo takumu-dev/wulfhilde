@@ -7,7 +7,7 @@ import lights;
 struct ClusteringConstants {
     ViewLighting* views;
     LightShading* lights;
-    // Each view's lights, by their indices among the map's.
+    // Each view's lights, by the indices of their light views among the map's.
     uint* view_lights;
     // Each cluster's words of bits, view by view.
     uint* clusters;

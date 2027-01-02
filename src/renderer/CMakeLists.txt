@@ -42,6 +42,8 @@ wulfhilde_add_module(renderer
         owned_handle.hpp
         pipelines.cpp
         pipelines.hpp
+        portal_openings.cpp
+        portal_openings.hpp
         portal_traversal.cpp
         portal_traversal.hpp
         presentation.cpp

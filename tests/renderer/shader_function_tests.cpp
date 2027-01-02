@@ -1,5 +1,6 @@
 #include "gpu_test.hpp"
 #include <wulfhilde/core/matrix4.hpp>
+#include <wulfhilde/core/plane.hpp>
 #include <wulfhilde/core/vector3.hpp>
 #include <wulfhilde/core/vector4.hpp>
 #include <wulfhilde/renderer/testing/test_device.hpp>
@@ -62,6 +63,8 @@ struct AmbientRow {
     float normal_dot_eye = 0.0F;
 };
 
+using wulfhilde::Plane;
+
 struct LightShading {
     wulfhilde::Vector3 position{};
     float range = 0.0F;
@@ -69,6 +72,7 @@ struct LightShading {
     wulfhilde::Vector3 direction{};
     float cone_scale = 0.0F;
     float cone_offset = 1.0F;
+    Plane clip{};
 };
 
 struct LightRow {

@@ -61,12 +61,12 @@ class Drawing {
 
     /// Takes the pipelines, the samplers, what metering keeps, the shadow maps and the timestamps
     /// that `create` made, with each sampler's place in the bindless set, and the settings' limits
-    /// of views and of shadow maps a frame.
+    /// of views, of how deep light views nest and of shadow maps a frame.
     Drawing(Key /*key*/, VkSampleCountFlagBits samples, std::unique_ptr<Pipelines> pipelines,
             SamplerHandle texture_sampler, DescriptorHandle sampler_descriptor,
             SamplerHandle backdrop_sampler, DescriptorHandle backdrop_sampler_descriptor,
             std::unique_ptr<Metering> metering, std::unique_ptr<ShadowMaps> shadow_maps,
-            QueryPoolHandle timestamps, ViewLimits view_limits,
+            QueryPoolHandle timestamps, ViewLimits view_limits, std::size_t nested_light_view_limit,
             std::size_t shadow_maps_per_frame) noexcept;
 
     Drawing(const Drawing&) = delete;
@@ -104,8 +104,9 @@ class Drawing {
                                                         const Frame& frame);
 
   private:
-    // Renders the shadow maps of the lights of the map that is set that an eye may see from its
-    // start position, nearest first, as many as the atlas holds, so that the first frame needn't.
+    // Renders the shadow maps of the light views of the map that is set that an eye may see from
+    // its start position, nearest first, as many as the atlas holds, so that the first frame
+    // needn't.
     [[nodiscard]] std::expected<void, DeviceError> render_first_shadow_maps(Device& device);
 
     // Makes the targets anew unless they are of the extent already.
@@ -133,6 +134,8 @@ class Drawing {
     VkSampleCountFlagBits samples_ = VK_SAMPLE_COUNT_1_BIT;
     // How deep a frame's views nest, and how many it has, at most, as the settings say.
     ViewLimits view_limits_;
+    // How deep light views nest at most.
+    std::size_t nested_light_view_limit_ = 0;
     // How many shadow maps a frame renders at most.
     std::size_t shadow_maps_per_frame_ = 0;
     std::unique_ptr<Pipelines> pipelines_;

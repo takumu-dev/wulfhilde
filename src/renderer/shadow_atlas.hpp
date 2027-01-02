@@ -1,9 +1,9 @@
 // Which shadow maps an atlas holds, and where: a tile for each, kept from frame to frame until its
-// place is needed for a light that is wanted more.
+// place is needed for a light view that is wanted more.
 #pragma once
 
+#include "light_views.hpp"
 #include <wulfhilde/renderer/extent.hpp>
-#include <wulfhilde/world/ids.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -40,10 +40,11 @@ struct ShadowPlace {
     bool operator==(const ShadowPlace&) const = default;
 };
 
-/// An atlas of `cube_faces` layers, divided among the shadow maps of a map's lights.
+/// An atlas of `cube_faces` layers, divided among the shadow maps of the light views of a map's
+/// lights.
 ///
-/// Each light that is wanted is noted as it is, and when the atlas is full, a shadow map takes the
-/// place of those wanted least recently.
+/// Each light view that is wanted is noted as it is, and when the atlas is full, a shadow map takes
+/// the place of those wanted least recently.
 class ShadowAtlas {
   public:
     /// Divides an atlas of the largest size that fits in a number of bytes, at 4 bytes a texel,
@@ -58,23 +59,23 @@ class ShadowAtlas {
     /// The size of each of its layers, in texels.
     [[nodiscard]] Extent extent() const noexcept { return extent_; }
 
-    /// Empties it, for a number of lights.
-    void reset(std::size_t light_count);
+    /// Empties it, for a number of light views.
+    void reset(std::size_t view_count);
 
-    /// Notes that a light is wanted, more than every light noted before it.
-    void want(LightId light);
+    /// Notes that a light view is wanted, more than every one noted before it.
+    void want(LightViewId view);
 
-    /// Where a light's shadow map lies, if the atlas holds one.
-    [[nodiscard]] std::optional<ShadowPlace> find(LightId light) const;
+    /// Where a light view's shadow map lies, if the atlas holds one.
+    [[nodiscard]] std::optional<ShadowPlace> find(LightViewId view) const;
 
-    /// Gives the shadow map of a light without one a place, taking it from the maps there, if the
-    /// light is wanted more than each of their lights: an empty place where there is one, or else
-    /// that of the maps whose lights were wanted least recently. Of empty places, it takes one
-    /// where no larger map fits first.
+    /// Gives the shadow map of a light view without one a place, taking it from the maps there, if
+    /// the light view is wanted more than each of theirs: an empty place where there is one, or
+    /// else that of the maps whose light views were wanted least recently. Of empty places, it
+    /// takes one where no larger map fits first.
     ///
     /// \return The place, or nothing if each place the map may take holds some of a map whose light
-    ///         is wanted more.
-    [[nodiscard]] std::optional<ShadowPlace> place(LightId light, ShadowMapSize size);
+    ///         view is wanted more.
+    [[nodiscard]] std::optional<ShadowPlace> place(LightViewId view, ShadowMapSize size);
 
   private:
     // A shadow map that the atlas holds.
@@ -89,10 +90,10 @@ class ShadowAtlas {
     // How many texels a side of the larger maps is.
     std::size_t largest_side_;
     Extent extent_;
-    // The shadow map of each light, if the atlas holds it, by the light's index.
+    // The shadow map of each light view, if the atlas holds it, by the light view's index.
     std::vector<std::optional<Held>> held_;
-    // When each light was last wanted, counted in lights noted since the atlas was emptied: 0 for
-    // one never wanted.
+    // When each light view was last wanted, counted in those noted since the atlas was emptied: 0
+    // for one never wanted.
     std::vector<std::uint64_t> wanted_;
     std::uint64_t noted_ = 0;
 };
