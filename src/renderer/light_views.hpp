@@ -54,8 +54,9 @@ struct LightView {
 /// the same way. Light travels straight, so it never comes back out through an opening it lies
 /// behind. Where a camera's view would start, at a transformed portal or an opening into a sector
 /// that shares space with another, a light view of its own starts instead, which floods on from
-/// there in the same way, from the light carried through the portal. One nested in another starts
-/// only where the light comes through both their openings.
+/// there in the same way, from the light carried through the portal, through the openings that lie
+/// beyond the portal's plane, if only in part. One nested in another starts only where the light
+/// comes through both their openings.
 ///
 /// \param map The map.
 /// \param id The light's ID, which the map issued.

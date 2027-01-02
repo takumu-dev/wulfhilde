@@ -96,6 +96,21 @@ Polygon reached_through(const LightView& view, const Vector3& point, Polygon ope
     return opening;
 }
 
+// Whether any light of a light view, given where the light is, goes out of a sector it reaches
+// through the opening of one of the sector's walls.
+bool goes_out_through(const LightView& view, const Vector3& point, float range, const Wall& wall,
+                      std::span<const Vector3> opening) {
+    // The wall faces its sector, to its left.
+    const auto in_front =
+        perp_dot(wall.end - wall.start, Vector2{.x = point.x, .y = point.y} - wall.start);
+    if (opening.empty() || in_front <= 0.0F || distance_to_opening(wall, opening, point) >= range) {
+        return false;
+    }
+    // The light has come through the portal that the light view starts at, so it never reaches what
+    // lies before that portal's plane.
+    return !view.clip || reaches_beyond(*view.clip, opening);
+}
+
 // A light view to flood, with the wall of its first sector that the light comes in by, which leads
 // back into the light view it is nested in, or nothing for the one that the light itself is in.
 struct LightViewStart {
@@ -120,11 +135,7 @@ std::vector<LightViewStart> flood(const Map& map, const Light& light, LightViewS
                 continue;
             }
             const auto opening = map.face(wall_id).opening;
-            // The wall faces its sector, to its left.
-            const auto in_front =
-                perp_dot(wall.end - wall.start, Vector2{.x = point.x, .y = point.y} - wall.start);
-            if (opening.empty() || in_front <= 0.0F ||
-                distance_to_opening(wall, opening, point) >= light.range) {
+            if (!goes_out_through(start.view, point, light.range, wall, opening)) {
                 continue;
             }
             const auto beyond = map.wall(wall.link->wall).sector;

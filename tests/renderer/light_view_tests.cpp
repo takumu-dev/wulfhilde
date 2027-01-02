@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <format>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -1020,4 +1021,38 @@ TEST_CASE_METHOD(GpuTest, "each of a light's light views has a shadow map of its
                          placed(Beyond::moved, Angle{})) == 1);
     CHECK(shadow_maps_in("chamber", in_chamber, Angle::degrees(180.0F)) == 1);
     CHECK(shadow_maps_in("chamber", in_chamber, Angle{}) == 0);
+}
+
+TEST_CASE_METHOD(GpuTest,
+                 "a light has one light view for each opening that it comes out of an inner sector "
+                 "by into shared space",
+                 "[renderer]") {
+    // The start is in the shed, which no light reaches, so no shadow map is rendered as the map is
+    // set.
+    auto description = hall_with_slabs(1, Space::shared);
+    description.start = {.sector = "shed", .point = {.x = -2.0F, .y = 3.7F}};
+    const auto map =
+        make_map(with_lights(std::move(description),
+                             {point_light("hall", {.x = 1.0F, .y = 2.0F, .z = 1.5F}, 8'000.0F)}));
+    auto settings = gpu_test_settings;
+    settings.measures_frames = true;
+    settings.shadow_maps_per_frame = std::numeric_limits<std::size_t>::max();
+    auto renderer = wulfhilde::Renderer::create_headless(settings);
+    require_value(renderer);
+    require_value(renderer->set_map(map, assets_of(map)));
+
+    // Seeing the hall, which the light reaches from where it is, and past the slab by its north,
+    // east and south sides.
+    const auto measurement = renderer->measure_frame(
+        {
+            .location =
+                {
+                    .sector = map.find_sector("hall").value_or(wulfhilde::SectorId(0)),
+                    .point = {.x = 1.0F, .y = 2.0F, .z = 1.5F},
+                },
+        },
+        {.width = 64, .height = 48});
+    require_value(measurement);
+
+    CHECK(measurement->shadow_maps == 4);
 }

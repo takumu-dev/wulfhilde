@@ -87,8 +87,8 @@ float spread_of(const Projection& projection) {
 // A polygon in clip space.
 using ClipPolygon = std::vector<Vector4>;
 
-// The window in which a camera sees a wall's opening within the window of the wall's sector, or
-// nothing if it sees none of it.
+// The window in which a camera sees a wall's opening, or a part of it, within the window of the
+// wall's sector, or nothing if it sees none of it.
 std::optional<ScreenWindow> window_through(const Wall& wall, const std::vector<Vector3>& opening,
                                            const ScreenWindow& window, const Camera& camera,
                                            const Projection& projection) {
@@ -261,7 +261,17 @@ void walk_through(const Map& map, const Projection& projection, const ViewStart&
             if (!wall.link || opening.empty() || wall_id == start.entrance) {
                 continue;
             }
-            const auto seen = window_through(wall, opening, window, camera, projection);
+            // What is seen in the view has come through the portal it starts at, so nothing is seen
+            // through what lies before that portal's plane.
+            auto beyond_start = opening;
+            if (start.clip) {
+                if (!reaches_beyond(*start.clip, opening)) {
+                    continue;
+                }
+                beyond_start = clip(
+                    opening, [&](const Vector3& p) { return signed_distance(*start.clip, p); });
+            }
+            const auto seen = window_through(wall, beyond_start, window, camera, projection);
             if (!seen) {
                 continue;
             }

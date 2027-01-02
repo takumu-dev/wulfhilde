@@ -178,6 +178,118 @@ wulfhilde::MapDescription hub_map() {
     };
 }
 
+// A chamber from (0, 0) to (4, 4), whose door, in its east wall from y = 1 to 3, leads 100 m east
+// into a court from (90, -10) to (110, 10), out of the east side of a thin block that stands free
+// in it. The court runs on round the block, to the near side of the door's plane. In it stands a
+// closet, whose corners are given where they would lie with the court joined on at the door, and
+// whose side from the first corner to the second leads 100 m on, to where the closet is. The
+// closet's walls are yellow, and the court's grey.
+wulfhilde::MapDescription court_map(Vector2 first, Vector2 second, Vector2 third) {
+    constexpr Vector2 court{.x = 100.0F};
+    constexpr Vector2 closet{.x = 200.0F};
+    // The loops round the block and the closet run the other way from a sector's own.
+    const auto block = sector("block", {
+                                           {.start = {.x = 103.9F, .y = 1.0F}},
+                                           {.start = {.x = 103.9F, .y = 3.0F}},
+                                           {.start = {.x = 104.0F, .y = 3.0F}, .id = "court-door"},
+                                           {.start = {.x = 104.0F, .y = 1.0F}},
+                                       });
+    const auto round_closet = sector("closet", {
+                                                   {.start = court + third},
+                                                   {.start = court + second, .id = "court-closet"},
+                                                   {.start = court + first},
+                                               });
+    wulfhilde::MapDescription description{
+        .ambient = white_light,
+        .sectors =
+            {
+                sector("chamber",
+                       {
+                           {.start = {.x = 0.0F, .y = 0.0F}, .material = "near"},
+                           {.start = {.x = 4.0F, .y = 0.0F}, .material = "near"},
+                           {.start = {.x = 4.0F, .y = 1.0F}, .id = "chamber-door"},
+                           {.start = {.x = 4.0F, .y = 3.0F}, .material = "near"},
+                           {.start = {.x = 4.0F, .y = 4.0F}, .material = "near"},
+                           {.start = {.x = 0.0F, .y = 4.0F}, .material = "near"},
+                       }),
+                sector("court",
+                       {
+                           {.start = {.x = 90.0F, .y = -10.0F}},
+                           {.start = {.x = 110.0F, .y = -10.0F}},
+                           {.start = {.x = 110.0F, .y = 10.0F}},
+                           {.start = {.x = 90.0F, .y = 10.0F}},
+                       }),
+                sector("closet",
+                       {
+                           {.start = closet + first, .material = "far", .id = "closet-court"},
+                           {.start = closet + second, .material = "far"},
+                           {.start = closet + third, .material = "far"},
+                       }),
+            },
+        .portals =
+            {
+                {
+                    .a = {.id = "chamber-door"},
+                    .b = {.id = "court-door"},
+                    .transform = moved({.x = 100.0F}),
+                },
+                {
+                    .a = {.id = "court-closet"},
+                    .b = {.id = "closet-court"},
+                    .transform = moved({.x = 100.0F}),
+                },
+            },
+        .start = {.sector = "chamber", .point = {.x = 2.0F, .y = 2.0F}},
+    };
+    auto& loops = description.sectors.at(1).loops;
+    loops.push_back(block.loops.front());
+    loops.push_back(round_closet.loops.front());
+    return description;
+}
+
+// A chamber from (0, 0) to (4, 4), whose east wall leads, moved 96 m east, into a sill 3 mm deep,
+// and out of that by an ordinary portal into a closet with yellow walls.
+wulfhilde::MapDescription sill_map() {
+    constexpr float far_side = 100.003F;
+    return {
+        .ambient = white_light,
+        .sectors =
+            {
+                sector("chamber",
+                       {
+                           {.start = {.x = 0.0F, .y = 0.0F}, .material = "near"},
+                           {.start = {.x = 4.0F, .y = 0.0F}, .id = "chamber-sill"},
+                           {.start = {.x = 4.0F, .y = 4.0F}, .material = "near"},
+                           {.start = {.x = 0.0F, .y = 4.0F}, .material = "near"},
+                       }),
+                sector("sill",
+                       {
+                           {.start = {.x = 100.0F, .y = 0.0F}},
+                           {.start = {.x = far_side, .y = 0.0F}, .id = "sill-closet"},
+                           {.start = {.x = far_side, .y = 4.0F}},
+                           {.start = {.x = 100.0F, .y = 4.0F}, .id = "sill-chamber"},
+                       }),
+                sector("closet",
+                       {
+                           {.start = {.x = far_side, .y = 0.0F}, .material = "far"},
+                           {.start = {.x = 104.0F, .y = 0.0F}, .material = "far"},
+                           {.start = {.x = 104.0F, .y = 4.0F}, .material = "far"},
+                           {.start = {.x = far_side, .y = 4.0F}, .id = "closet-sill"},
+                       }),
+            },
+        .portals =
+            {
+                {
+                    .a = {.id = "chamber-sill"},
+                    .b = {.id = "sill-chamber"},
+                    .transform = moved({.x = 96.0F}),
+                },
+                {.a = {.id = "sill-closet"}, .b = {.id = "closet-sill"}},
+            },
+        .start = {.sector = "chamber", .point = {.x = 2.0F, .y = 2.0F}},
+    };
+}
+
 // A dark room from (0, 0) to (4, 4) without ambient light, whose east wall glows.
 wulfhilde::MapDescription glowing_wall_map() {
     return {
@@ -372,4 +484,70 @@ TEST_CASE_METHOD(GpuTest,
 
     CAPTURE(describe(fill), describe(glow));
     CHECK(alike(fill, glow));
+}
+
+TEST_CASE_METHOD(
+    GpuTest,
+    "an opening that begins before the plane of the portal a view starts at shows what "
+    "lies beyond it where it runs on past that plane",
+    "[renderer]") {
+    // The closet's open side runs from 2 m before the door's plane, beside the door, to 2 m beyond
+    // it, across what the eye sees through the door.
+    const auto map = make_map(
+        court_map({.x = 6.0F, .y = 1.5F}, {.x = 2.0F, .y = -1.0F}, {.x = 6.0F, .y = -1.0F}));
+    const auto east = camera_at({.x = 1.0F, .y = 1.4F, .z = 1.5F}, Angle::degrees(-3.0F));
+    auto renderer = renderer_of(map, gpu_test_settings);
+
+    const auto through = pixel_at(render(renderer, east), 32, 32);
+
+    CAPTURE(describe(through));
+    CHECK(views_of(map, east) == 3);
+    CHECK(through.at(0) > through.at(2) + 64);
+    CHECK(through.at(1) > through.at(2) + 64);
+}
+
+TEST_CASE_METHOD(GpuTest,
+                 "an opening starts no view where only what lies before the plane of the portal is "
+                 "in line with the eye and the portal",
+                 "[renderer]") {
+    // The closet's open side runs from 2 m before the door's plane, where it lies between the eye
+    // and the door, to 1 m beyond it, far beside what the eye sees through the door.
+    const auto map = make_map(
+        court_map({.x = 2.0F, .y = 1.35F}, {.x = 5.0F, .y = -1.0F}, {.x = 5.0F, .y = -0.6F}));
+
+    CHECK(views_of(map, camera_at({.x = 1.0F, .y = 1.4F, .z = 1.5F}, Angle{})) == 2);
+}
+
+TEST_CASE_METHOD(GpuTest,
+                 "an opening that reaches only a centimetre beyond the plane of the portal a view "
+                 "starts at shows what lies beyond it",
+                 "[renderer]") {
+    // The closet's open side runs across the door, a centimetre beyond it at most, and on beside it
+    // to 2 cm before its plane.
+    const auto map = make_map(
+        court_map({.x = 4.01F, .y = 2.8F}, {.x = 3.98F, .y = -4.0F}, {.x = 7.0F, .y = 2.0F}));
+    const auto east = camera_at({.x = 1.0F, .y = 1.4F, .z = 1.5F}, Angle{});
+    auto renderer = renderer_of(map, gpu_test_settings);
+
+    const auto through = pixel_at(render(renderer, east), 32, 32);
+
+    CAPTURE(describe(through));
+    CHECK(views_of(map, east) == 3);
+    CHECK(through.at(0) > through.at(2) + 64);
+    CHECK(through.at(1) > through.at(2) + 64);
+}
+
+TEST_CASE_METHOD(GpuTest,
+                 "a sector only millimetres deep beyond a transformed portal hides nothing of what "
+                 "lies beyond it",
+                 "[renderer]") {
+    const auto map = make_map(sill_map());
+    auto renderer = renderer_of(map, gpu_test_settings);
+
+    const auto through =
+        pixel_at(render(renderer, camera_at({.x = 2.0F, .y = 2.0F, .z = 1.5F}, Angle{})), 32, 32);
+
+    CAPTURE(describe(through));
+    CHECK(through.at(0) > through.at(2) + 64);
+    CHECK(through.at(1) > through.at(2) + 64);
 }

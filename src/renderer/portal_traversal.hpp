@@ -129,9 +129,11 @@ struct PortalTraversal {
 /// that shares space with any other sector can't be told apart from it by depth, so the walk
 /// doesn't take either into the view. Each starts a view of its own there, nested in the view the
 /// opening is seen in, within the opening's window, from the camera carried through the portal,
-/// which never leads back through that opening. Each such opening starts one view, after the walk
-/// through the view it is seen in is done, until views nest as deep as the limit or the frame has
-/// as many as it may. Each opening past either limit is filled flat instead.
+/// which never leads back through that opening. Nothing between the eye and the portal is seen
+/// there, so the walk goes on only through openings, or the parts of them, that lie beyond the
+/// portal's plane. Each such opening starts one view, after the walk through the view it is seen in
+/// is done, until views nest as deep as the limit or the frame has as many as it may. Each opening
+/// past either limit is filled flat instead.
 ///
 /// \param map The map.
 /// \param camera Where the frame is seen from, in a sector of the map.
